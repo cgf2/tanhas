@@ -264,16 +264,22 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="SCALE">缩放</div>
     <div class="cbtn" data-c="MIRROR">镜像</div>
     <div class="cbtn" data-c="ARRAY">矩形阵列</div>
+    <div class="cbtn" data-c="OFFSET">偏移</div>
+    <div class="cbtn" data-c="STRETCH">拉伸</div>
+    <div class="cbtn" data-c="LENGTHEN">改长度</div>
+    <div class="cbtn" data-c="BREAK">打断</div>
+    <div class="cbtn" data-c="JOIN">合并</div>
     <div class="cbtn" data-c="FILLET">圆角</div>
     <div class="cbtn" data-c="CHAMFER">倒角</div>
     <div class="cbtn" data-c="EXTEND">延伸</div>
     <div class="cbtn" data-c="TRIM">修剪</div>
+    <div class="cbtn" data-c="CHPROP">修改属性</div>
     <div class="cbtn w" data-c="DEL">删除</div>
     <div class="sep"></div>
     <div class="cbtn g" data-c="UNDO">撤销</div>
     <div class="cbtn g" data-c="REDO">重做</div>
     <div class="cbtn w" data-c="CLEAR">清空</div>
-    <div class="hint">改图：先点对象（可多选、可框选），再点命令。圆角/倒角对两条直线生效。</div>
+    <div class="hint">点选对象可多选；按住 Shift 拖动可框选，左向右为窗口选择、右向左为交叉选择。选中对象后使用变换、偏移、拉伸、属性等功能；按 Esc 取消当前命令。</div>
   </div>
 
   <div class="page" id="p-view">
@@ -303,7 +309,7 @@ body.panning #cv{cursor:grabbing;}
   </div>
 
   <div class="page" id="p-num">
-    <div class="hint" style="color:#7ee2a8">命令栏支持命令、坐标 X,Y、相对坐标 @ΔX,ΔY 和极坐标 @距离&lt;角度；每次回车提交一个点。</div>
+    <div class="hint" style="color:#7ee2a8">坐标系 Y 轴向上为正。命令栏支持坐标 X,Y、相对坐标 @ΔX,ΔY 和极坐标 @距离&lt;角度；每次回车提交一个点。</div>
     <div class="cbtn" data-c="KB">呼出键盘</div>
     <div class="cbtn" data-c="CMDLINE">命令行输入</div>
     <div class="hint">不用系统输入法：文字输入走按钮键盘，只支持数字、小数点、正负号和常用符号。</div>
@@ -376,7 +382,7 @@ function coordCheck(px,py){var r=cv.getBoundingClientRect();
     往返误差:[+Math.abs(bx-px).toFixed(3),+Math.abs(by-py).toFixed(3)],
     原点:[+r.left.toFixed(1),+r.top.toFixed(1)],
     鼠标Y:+mouseY.toFixed(2),触摸Y:+touchY.toFixed(2),
-    Y方向:(up<dn)?'正常:上小下大':'反了',
+    Y方向:(up>dn)?'正常:上大下小':'反了',
     画布原点:cvOrigin.left.toFixed(1)+','+cvOrigin.top.toFixed(1),右侧列宽:(window.innerWidth-r.left-r.width).toFixed(1),几何:{DPR:DPR,设备比:window.devicePixelRatio||1,rect:[+r.left.toFixed(1),+r.top.toFixed(1),+r.width.toFixed(1),+r.height.toFixed(1)],缓冲:[cv.width,cv.height],缓存原点:[+cvOrigin.left.toFixed(1),+cvOrigin.top.toFixed(1)],vwvh:[+vw().toFixed(1),+vh().toFixed(1)],sx:[+(cv.width/DPR/r.width).toFixed(4),+(cv.height/DPR/r.height).toFixed(4)],缩放:view.k,自检:((Math.abs(cx(wx(c.x))-c.x)<0.01&&Math.abs(cy(wy(c.y))-c.y)<0.01)?'通过':'失败'),建议原点修正:[+(r.left-cvOrigin.left).toFixed(1),+(r.top-cvOrigin.top).toFixed(1)]}};}
 /* 自检：9 个刻意避开栅格的点，逐点比对「鼠标路径」与「触摸路径」；再实测拖拽位移比 */
 function verifyAlign(){
@@ -439,7 +445,7 @@ function colorOf(o){if(o.color&&o.color!=='BYLAYER')return o.color;return layerO
 function vw(){var r=cv.getBoundingClientRect();return r.width||innerWidth;}
 function vh(){var r=cv.getBoundingClientRect();return r.height||innerHeight;}
 function cx(x){return vw()/2+(x-view.cx)*view.k;}
-function cy(y){return vh()/2+(y-view.cy)*view.k;}   /* 屏幕Y向下为正，与 clientY 同向 */
+function cy(y){return vh()/2-(y-view.cy)*view.k;}   /* 世界Y向上为正 */
 /* 屏幕(客户区)坐标 -> 画布坐标 -> 世界坐标 */
 /* 唯一命中入口：鼠标与触摸共用，绝不再各自换算 */
 var cvOrigin={left:0,top:0};
@@ -451,8 +457,9 @@ function toCanvas(e){
   var r=cvRect();
   return {x:e.clientX-r.left,y:e.clientY-r.top};}
 function wx(px){return view.cx+(px-vw()/2)/view.k;}
-function wy(py){return view.cy+(py-vh()/2)/view.k;}   /* 与 cy 严格互逆 */
-function wpt(e){var p=toCanvas(e);return {x:wx(p.x),y:wy(p.y),s:p};}
+function wy(py){return view.cy-(py-vh()/2)/view.k;}   /* 与 cy 严格互逆 */
+function worldPoint(p){return {x:wx(p.x),y:wy(p.y)};}
+function wpt(e){var p=toCanvas(e),w=worldPoint(p);w.s=p;return w;}
 function r2(a){return Math.round(a*100)/100;}
 function fmt(v){var d=Math.pow(10,CFG.prec);return (Math.round(v*d)/d).toFixed(CFG.prec);}
 function fmtA(a){var d=Math.pow(10,CFG.dim.dec);return (Math.round(a*d)/d).toFixed(CFG.dim.dec)+'°';}
@@ -531,27 +538,48 @@ function bbox(o){
     return {x0:o.p.x,y0:o.p.y-0.1*h,x1:o.p.x+W,y1:o.p.y+h*1.1};}
   if(o.t==='POINT')return {x0:o.p.x,y0:o.p.y,x1:o.p.x,y1:o.p.y};
   if(o.t==='HATCH')return o.b;
+  if(o.t==='DIM'){
+    var pts=[o.A,o.B,o.lp].filter(function(p){return !!p;});
+    return {x0:Math.min.apply(null,pts.map(function(p){return p.x;})),
+      y0:Math.min.apply(null,pts.map(function(p){return p.y;})),
+      x1:Math.max.apply(null,pts.map(function(p){return p.x;})),
+      y1:Math.max.apply(null,pts.map(function(p){return p.y;}))};
+  }
   return null;
 }
 function inBox(b,a,c){return b&&b.x0>=Math.min(a.x,c.x)&&b.x1<=Math.max(a.x,c.x)
   &&b.y0>=Math.min(a.y,c.y)&&b.y1<=Math.max(a.y,c.y);}
+function pointInBox(b,p){return b&&p.x>=b.x0&&p.x<=b.x1&&p.y>=b.y0&&p.y<=b.y1;}
 function hitBox(b,p){var t=CFG.tol.hit/view.k;
   return b&&p.x>=b.x0-t&&p.x<=b.x1+t&&p.y>=b.y0-t&&p.y<=b.y1+t;}
+function selectWindow(x0,y0,x1,y1){
+  var a=worldPoint({x:x0,y:y0}),b=worldPoint({x:x1,y:y1});
+  var box={x0:Math.min(a.x,b.x),y0:Math.min(a.y,b.y),x1:Math.max(a.x,b.x),y1:Math.max(a.y,b.y)};
+  var windowOnly=x1>=x0,selected=S.sel.slice();
+  S.objs.forEach(function(o){
+    if(layerOf(o.layer).h)return;
+    var bb=bbox(o);if(!bb)return;
+    var hit=windowOnly?inBox(bb,a,b):
+      bb.x1>=box.x0&&bb.x0<=box.x1&&bb.y1>=box.y0&&bb.y0<=box.y1;
+    if(hit&&selected.indexOf(o)<0)selected.push(o);
+  });
+  selWin=null;setSel(selected);
+}
 
 /* ============ 绘制 ============ */
-function dash(lt){if(lt==='dash'){ctx.setLineDash([8,5]);}else if(lt==='center'){ctx.setLineDash([12,3,2,3]);}else ctx.setLineDash([]);}
+function dash(lt){if(lt==='dash'){ctx.setLineDash([8,5]);}else if(lt==='dot'){ctx.setLineDash([2,4]);}else if(lt==='center'){ctx.setLineDash([12,3,2,3]);}else ctx.setLineDash([]);}
 function poly(pts,close){ctx.beginPath();pts.forEach(function(p,i){i?ctx.lineTo(cx(p.x),cy(p.y)):ctx.moveTo(cx(p.x),cy(p.y));});
   if(close)ctx.closePath();ctx.stroke();}
 function drawObj(o,sel){
   var L=layerOf(o.layer),col=colorOf(o),w=sel?2.4:1.3;
-  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;dash(L.lt);
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;dash(o.lt||L.lt);
   var i,p;
   if(o.t==='LINE'||o.t==='PLINE'){poly(o.pts,o.t==='PLINE'&&o.close);}
   else if(o.t==='CIRCLE'){ctx.beginPath();ctx.arc(cx(o.c.x),cy(o.c.y),o.r*view.k,0,6.2832);ctx.stroke();}
   else if(o.t==='ARC'){var s=o.start*Math.PI/180,e=(o.start+o.sweep)*Math.PI/180;
-    ctx.beginPath();ctx.arc(cx(o.c.x),cy(o.c.y),o.r*view.k,s,e,o.sweep<0);ctx.stroke();}
+    ctx.beginPath();ctx.arc(cx(o.c.x),cy(o.c.y),o.r*view.k,-s,-e,o.sweep>0);ctx.stroke();}
   else if(o.t==='ELLIPSE'){ctx.beginPath();ctx.ellipse(cx(o.c.x),cy(o.c.y),o.a*view.k,o.b*view.k,
-    (o.rot||0)*Math.PI/180,0,Math.PI*2);ctx.stroke();}
+    -(o.rot||0)*Math.PI/180,0,Math.PI*2);ctx.stroke();}
   else if(o.t==='XLINE'){var ext=Math.max(vw(),vh())/view.k*2;
     ctx.beginPath();ctx.moveTo(cx(o.p.x-o.d.x*ext),cy(o.p.y-o.d.y*ext));
     ctx.lineTo(cx(o.p.x+o.d.x*ext),cy(o.p.y+o.d.y*ext));ctx.stroke();}
@@ -563,7 +591,7 @@ function drawObj(o,sel){
     if(o.segs&&o.segs.length){ctx.beginPath();o.segs.forEach(function(seg){
       ctx.moveTo(cx(seg[0].x),cy(seg[0].y));ctx.lineTo(cx(seg[1].x),cy(seg[1].y));});ctx.stroke();}
     else{ctx.globalAlpha=.35;ctx.fillStyle=col;
-      ctx.fillRect(cx(o.b.x0),cy(o.b.y1),o.b.x1-o.b.x0,-(o.b.y1-o.b.y0));}
+      ctx.fillRect(cx(o.b.x0),cy(o.b.y1),o.b.x1-o.b.x0,o.b.y1-o.b.y0);}
     ctx.globalAlpha=1;
   }
   /* 夹点 */
@@ -575,7 +603,7 @@ function drawObj(o,sel){
     else if(o.t==='HATCH'){g=[{x:o.b.x0,y:o.b.y0},{x:o.b.x1,y:o.b.y0},{x:o.b.x1,y:o.b.y1},{x:o.b.x0,y:o.b.y1}];}
     for(i=0;i<g.length;i++){p=g[i];ctx.fillRect(cx(p.x)-3,cy(p.y)-3,6,6);}
     var bb=bbox(o);if(bb){ctx.strokeStyle='#2f81f7';ctx.lineWidth=1;ctx.setLineDash([3,3]);
-      ctx.strokeRect(cx(bb.x0),cy(bb.y1),bb.x1-bb.x0,-(bb.y1-bb.y0));ctx.setLineDash([]);}
+      ctx.strokeRect(cx(bb.x0),cy(bb.y1),bb.x1-bb.x0,bb.y1-bb.y0);ctx.setLineDash([]);}
   }
 }
 function drawPreview(){
@@ -591,18 +619,18 @@ function drawPreview(){
     ctx.beginPath();ctx.moveTo(cx(c.x),cy(c.y));ctx.lineTo(cx(GP.x),cy(GP.y));ctx.stroke();
   }
   else if(cmd.n==='ROTATE'&&cmd.pts.length>=1&&GP){
-    S.sel.forEach(function(o){var bb=bbox(o);if(bb){ctx.strokeRect(cx(bb.x0),cy(bb.y1),(bb.x1-bb.x0)*view.k,-(bb.y1-bb.y0)*view.k);}});
+    S.sel.forEach(function(o){var bb=bbox(o);if(bb){ctx.strokeRect(cx(bb.x0),cy(bb.y1),(bb.x1-bb.x0)*view.k,(bb.y1-bb.y0)*view.k);}});
   }
   else if(cmd.n==='SCALE'&&cmd.pts.length>=1&&GP){
     var b0=cmd.pts[0],sc=Math.max(0.02,dist(b0,GP)/10);
     S.sel.forEach(function(o){var bb=bbox(o);if(bb){var nx=(bb.x0-b0.x)*sc,ny=(bb.y0-b0.y)*sc;
-      ctx.strokeRect(cx(b0.x+nx),cy(b0.y+ny+ (bb.y1-bb.y0)*sc),(bb.x1-bb.x0)*sc*view.k,-(bb.y1-bb.y0)*sc*view.k);}});
+      ctx.strokeRect(cx(b0.x+nx),cy(b0.y+ny+ (bb.y1-bb.y0)*sc),(bb.x1-bb.x0)*sc*view.k,(bb.y1-bb.y0)*sc*view.k);}});
   }
   else if(cmd.n==='MIRROR'&&cmd.pts.length>=2&&GP){
     ctx.beginPath();ctx.moveTo(cx(cmd.pts[0].x),cy(cmd.pts[0].y));ctx.lineTo(cx(GP.x),cy(GP.y));ctx.stroke();
     S.sel.forEach(function(o){var bb=bbox(o);if(bb){var cc={x:(bb.x0+bb.x1)/2,y:(bb.y0+bb.y1)/2};
       var m=mirrorPt(cc,cmd.pts[0],GP);
-      ctx.strokeRect(cx(m.x-(bb.x1-bb.x0)/2),cy(m.y+(bb.y1-bb.y0)/2),(bb.x1-bb.x0)*view.k,-(bb.y1-bb.y0)*view.k);}});
+      ctx.strokeRect(cx(m.x-(bb.x1-bb.x0)/2),cy(m.y+(bb.y1-bb.y0)/2),(bb.x1-bb.x0)*view.k,(bb.y1-bb.y0)*view.k);}});
   }
   else poly(cmd.pts.map(function(p){return view.orth&&cmd.n==='LINE'?{x:p.x,y:p.y}:p;}),false);
   ctx.restore();
@@ -612,17 +640,25 @@ function draw(){
   ctx.setLineDash([]);ctx.clearRect(0,0,W(),H());
   var i,o;
   if(view.gridOn)grid();
-  for(i=0;i<S.objs.length;i++){o=S.objs[i];if(!layerOf(o.layer).h)drawObj(o,false);}
-  if(view.showSel)for(i=0;i<S.sel.length;i++){o=S.sel[i];if(o&&!layerOf(o.layer).h)drawObj(o,true);}
-  for(i=0;i<S.objs.length;i++){o=S.objs[i];if(o.t==='DIM'&&!layerOf(o.layer).h)drawDim(o);}
+  for(i=0;i<S.objs.length;i++){o=S.objs[i];if(o.t!=='DIM'&&!layerOf(o.layer).h)drawObj(o,false);}
+  if(view.showSel)for(i=0;i<S.sel.length;i++){o=S.sel[i];if(o&&o.t!=='DIM'&&!layerOf(o.layer).h)drawObj(o,true);}
+  for(i=0;i<S.objs.length;i++){o=S.objs[i];if(o.t==='DIM'&&!layerOf(o.layer).h)drawDim(o,view.showSel&&S.sel.indexOf(o)>=0);}
   drawPreview();
   ctx.setLineDash([]);
   if(GP&&view.snapOn){
     var sp=snap(GP);dot(sp,4,'#30a46c');
     ctx.strokeStyle='#30a46c';ctx.lineWidth=1;
-    var scx=vw()/2+(sp.x-view.cx)*view.k, scy=vh()/2+(sp.y-view.cy)*view.k;
+    var scx=cx(sp.x), scy=cy(sp.y);
     ctx.beginPath();ctx.moveTo(scx-7,scy);ctx.lineTo(scx+7,scy);
     ctx.moveTo(scx,scy-7);ctx.lineTo(scx,scy+7);ctx.stroke();
+  }
+  if(selWin){
+    var left=Math.min(selWin.x0,selWin.x1),top=Math.min(selWin.y0,selWin.y1);
+    ctx.save();ctx.fillStyle=selWin.x1>=selWin.x0?'rgba(47,129,247,.12)':'rgba(48,164,108,.12)';
+    ctx.strokeStyle=selWin.x1>=selWin.x0?'#2f81f7':'#30a46c';ctx.lineWidth=1;
+    ctx.setLineDash(selWin.x1>=selWin.x0?[]:[5,4]);
+    ctx.fillRect(left,top,Math.abs(selWin.x1-selWin.x0),Math.abs(selWin.y1-selWin.y0));
+    ctx.strokeRect(left,top,Math.abs(selWin.x1-selWin.x0),Math.abs(selWin.y1-selWin.y0));ctx.restore();
   }
   updTop();
 }
@@ -630,18 +666,18 @@ function grid(){
   var g=CFG.grid,k=view.k;
   if(g*k<6){g*=5;if(g*k<6)g*=5;}
   var CW_=vw(),CH_=vh();                 /* 绘制已按 DPR 缩放，一律用 CSS 像素 */
-  var x0=Math.floor(wx(0)/g)*g, y0=Math.floor(wy(0)/g)*g;
-  var x1=wx(CW_)+g,            y1=wy(CH_)+g;      /* Y 向下为正：底部值大于顶部 */
+  var x0=Math.floor(wx(0)/g)*g, y0=Math.floor(wy(CH_)/g)*g;
+  var x1=wx(CW_)+g,            y1=wy(0)+g;
   ctx.lineWidth=1;ctx.beginPath();
   if(k>=40){var sg=CFG.grid/5;                    /* 子网格：更细一档，便于对准 */
     ctx.strokeStyle='#161f2b';
     for(var sx_=Math.floor(wx(0)/sg)*sg;sx_<x1;sx_+=sg){var qx=cx(sx_);ctx.moveTo(qx,0);ctx.lineTo(qx,CH_);}
-    for(var sy_=Math.floor(wy(0)/sg)*sg;sy_<y1;sy_+=sg){var qy=cy(sy_);ctx.moveTo(0,qy);ctx.lineTo(CW_,qy);}
+    for(var sy_=Math.floor(wy(CH_)/sg)*sg;sy_<y1;sy_+=sg){var qy=cy(sy_);ctx.moveTo(0,qy);ctx.lineTo(CW_,qy);}
     ctx.stroke();ctx.beginPath();}
   else if(k>=8){var sg2=CFG.grid/2;               /* 子网格：5 单位一档 */
     ctx.strokeStyle='#161f2b';
     for(var hx=Math.floor(wx(0)/sg2)*sg2;hx<x1;hx+=sg2){var hpx=cx(hx);ctx.moveTo(hpx,0);ctx.lineTo(hpx,CH_);}
-    for(var hy=Math.floor(wy(0)/sg2)*sg2;hy<y1;hy+=sg2){var hpy=cy(hy);ctx.moveTo(0,hpy);ctx.lineTo(CW_,hpy);}
+    for(var hy=Math.floor(wy(CH_)/sg2)*sg2;hy<y1;hy+=sg2){var hpy=cy(hy);ctx.moveTo(0,hpy);ctx.lineTo(CW_,hpy);}
     ctx.stroke();ctx.beginPath();}
   ctx.strokeStyle='#1c2733';
   for(var x=x0;x<x1;x+=g){var px=cx(x);ctx.moveTo(px,0);ctx.lineTo(px,CH_);}
@@ -666,7 +702,7 @@ function snapPts(){
           res.push({x:(p.x+n.x)/2,y:(p.y+n.y)/2,m:'中点'});}}}
     else if(o.t==='CIRCLE'||o.t==='ARC'){
       res.push({x:o.c.x,y:o.c.y,m:'圆心'});
-      var dirs=[[1,0,'象限'],[-1,0,'象限'],[0,-1,'象限'],[0,1,'象限']];   /* Y向下为正：上象限为负 */
+      var dirs=[[1,0,'象限'],[-1,0,'象限'],[0,1,'象限'],[0,-1,'象限']];
       for(j=0;j<4;j++){res.push({x:o.c.x+dirs[j][0]*o.r,y:o.c.y+dirs[j][1]*o.r,m:dirs[j][2]});}
       if(o.t==='ARC'){var a=o.start,b=o.start+o.sweep;
         [a,b].forEach(function(ad){var q=polar(o.c,o.r,ad);res.push({x:q.x,y:q.y,m:'圆弧端点'});});}
@@ -709,6 +745,13 @@ function pick(p){
     else if(o.t==='TEXT'){var bb=bbox(o);d=hitBox(bb,p)?0:9999;}
     else if(o.t==='POINT'){d=dist(p,o.p);}
     else if(o.t==='HATCH'){d=hitBox(o.b,p)?0:9999;}
+    else if(o.t==='DIM'){
+      var dp=[o.A,o.lp,o.B].filter(function(q){return !!q;});
+      for(var di=0;di<dp.length-1;di++){
+        var dv=norm2(dp[di],dp[di+1]),du=Math.max(0,Math.min(1,dotU(dp[di],dp[di+1],p)));
+        d=Math.min(d,dist(p,{x:dp[di].x+dv.dx*dv.L*du,y:dp[di].y+dv.dy*dv.L*du}));
+      }
+    }
     if(d<t&&d<bd){bd=d;best=o;}
   }
   return best;
@@ -719,13 +762,23 @@ function byId(id){for(var i=0;i<S.objs.length;i++)if(S.objs[i].id===id)return S.
 function reSel(ids){setSel(ids.map(byId).filter(function(o){return o;}));}
 
 /* ============ 历史 ============ */
-function push(){S.undo.push({objs:clone(S.objs),ids:clone(selIds())});if(S.undo.length>80)S.undo.shift();S.redo=[];save();}
+var historyState=null;
+function stateSnapshot(){return {objs:clone(S.objs)};}
+function push(){
+  var current=stateSnapshot();
+  if(!historyState)historyState=current;
+  else if(JSON.stringify(current)!==JSON.stringify(historyState)){
+    S.undo.push(historyState);if(S.undo.length>80)S.undo.shift();
+    historyState=current;S.redo=[];
+  }
+  save();
+}
 function undo(){if(!S.undo.length){toast('没有可撤销的操作');return;}
-  S.redo.push({objs:clone(S.objs),ids:clone(selIds())});
-  var s=S.undo.pop();S.objs=s.objs;reSel(s.ids);draw();toast('已撤销，可重做 '+(S.redo.length));}
+  S.redo.push(stateSnapshot());
+  var s=S.undo.pop();S.objs=s.objs;setSel([]);historyState=stateSnapshot();save();draw();toast('已撤销，可重做 '+(S.redo.length));}
 function redo(){if(!S.redo.length){toast('没有可重做的操作');return;}
-  S.undo.push({objs:clone(S.objs),ids:clone(selIds())});
-  var s=S.redo.pop();S.objs=s.objs;reSel(s.ids);draw();toast('已重做');}
+  S.undo.push(stateSnapshot());if(S.undo.length>80)S.undo.shift();
+  var s=S.redo.pop();S.objs=s.objs;setSel([]);historyState=stateSnapshot();save();draw();toast('已重做');}
 
 /* ============ 命令框架 ============ */
 var cmd=null,GP=null,lastP=null;
@@ -733,9 +786,9 @@ function newObj(t,d){var o={id:ID++,t:t,layer:cur,color:CFG.color};
   for(var k in d)o[k]=d[k];return o;}
 function setCmd(n,txt,hint){
   cmd={n:n,pts:[],stage:0,txt:txt||'',hint:hint||''};
-  view.showSel=false;if(KEEPSEL.indexOf(n)<0)S.sel=[];GP=null;draw();cmdline();
+  view.showSel=false;if(KEEPSEL.indexOf(n)<0)S.sel=[];GP=null;selWin=null;draw();cmdline();
 }
-function finish(msg){cmd=null;GP=null;view.panMode=false;syncViewbar();draw();cmdline();if(msg)toast(msg);}
+function finish(msg){cmd=null;GP=null;selWin=null;view.panMode=false;syncViewbar();draw();cmdline();if(msg)toast(msg);}
 function cmdline(){
   var status=document.getElementById('cmdStatus'),input=document.getElementById('cmdInput');
   if(cmd){
@@ -930,6 +983,7 @@ function step(p){
       if(!mv.x&&!mv.y){toast('位移为 0');return finish();}
       if(n==='COPY'){
         var cp=cloneObj(S.sel);cp.forEach(function(o){o.id=ID++;S.objs.push(o);});
+        applyMove(cp,mv);
         if(cmd.mode==='CONT'){
           cmd.pts=[cmd.pts[1]];cmd.hint='继续复制：点下一位移位置，「结束」收尾';draw();cmdline();return;
         }
@@ -941,22 +995,24 @@ function step(p){
     if(!S.sel.length){toast('请先选中对象');return finish();}
     cmd.pts.push(p);draw();
     if(cmd.pts.length===2){var base=cmd.pts[0],a0=ang(base,cmd.pts[1]);
-      askNum('旋转角度','0',function(v){var da=parseFloat(v)||0;
-        S.sel.forEach(function(o){trObj(o,function(q){return rot(q,base,da);});});
-        push();finish('已旋转 '+fmtA(da));},{title2:'正数逆时针，负数顺时针，单位度'});}}
+      askNum('旋转角度','0',function(v){var da=parseFloat(v);
+        if(!isFinite(da)){toast('角度必须是有效数字');return;}
+        S.sel.forEach(function(o){trObj(o,function(q){return rot(q,base,da);},1);});
+        push();finish('已旋转 '+fmtA(da));},{title2:'正数逆时针，负数顺时针，单位度；基点方向 '+fmtA(a0)});}}
   else if(n==='SCALE'){
     if(!S.sel.length){toast('请先选中对象');return finish();}
     cmd.pts.push(p);draw();
     if(cmd.pts.length===2){var b0=cmd.pts[0];
-      askNum('缩放比例','2',function(v){var sc=parseFloat(v)||1;
-        if(sc<=0){toast('比例必须大于 0');return;}
-        S.sel.forEach(function(o){trObj(o,function(q){return {x:b0.x+(q.x-b0.x)*sc,y:b0.y+(q.y-b0.y)*sc};});});
+      askNum('缩放比例','2',function(v){var sc=parseFloat(v);
+        if(!isFinite(sc)||sc<=0){toast('比例必须是大于 0 的有效数字');return;}
+        S.sel.forEach(function(o){trObj(o,function(q){return {x:b0.x+(q.x-b0.x)*sc,y:b0.y+(q.y-b0.y)*sc};},sc);});
         push();finish('已缩放 '+sc+' 倍');},{title2:'直接点两点也可定比例；此处输数字'});}}
   else if(n==='MIRROR'){
     if(!S.sel.length){toast('请先选中对象');return finish();}
     cmd.pts.push(p);draw();
     if(cmd.pts.length===2){var L1=cmd.pts[0],L2=cmd.pts[1];
-      S.sel.forEach(function(o){trObj(o,function(q){return mirrorPt(q,L1,L2);});});
+      if(dist(L1,L2)<1e-9){toast('镜像轴两点不能重合');cmd.pts=[];cmd.hint='点对称轴第一点';draw();cmdline();return;}
+      S.sel.forEach(function(o){trObj(o,function(q){return mirrorPt(q,L1,L2);},1);});
       push();finish('已镜像（以两点连线为轴）');}}
   else if(n==='ARRAY'){
     if(!S.sel.length){toast('请先选中对象');return finish();}
@@ -965,7 +1021,9 @@ function step(p){
       askNA('矩形阵列',[
         {k:'列数',d:'2'},{k:'行数',d:'1'},{k:'列间距',d:fmt(B3.x-A3.x)},{k:'行间距',d:fmt(B3.y-A3.y)}
       ],function(v){
-        var cols=parseInt(v[0])||1,rows=parseInt(v[1])||1,dx=parseFloat(v[2])||0,dy=parseFloat(v[3])||0;
+        var cols=Number(v[0]),rows=Number(v[1]),dx=Number(v[2]),dy=Number(v[3]);
+        if(!isFinite(cols)||!isFinite(rows)||Math.floor(cols)!==cols||Math.floor(rows)!==rows||cols<1||rows<1||cols*rows>500||
+          !isFinite(dx)||!isFinite(dy)){toast('行列数须为正整数，总数不超过 500，间距须为有效数字');return;}
         var src=cloneObj(S.sel);
         for(var c=0;c<cols;c++)for(var r=0;r<rows;r++){
           if(c===0&&r===0)continue;
@@ -973,7 +1031,7 @@ function step(p){
             applyMove([o],{x:c*dx,y:r*dy});S.objs.push(o);});}
         push();finish('阵列完成，共 '+(cols*rows)+' 份');});}}
   else if(n==='EXTEND'||n==='TRIM'||n==='EXTEND2'||n==='TRIM2'){
-    if(n==='EXTEND'||n==='TRIM'){
+    if((n==='EXTEND'||n==='TRIM')&&!cmd.bound){
       var b0=pickAny(p);
       if(!b0){toast('请点在边界对象上');return;}
       cmd.bound=b0;cmd.mode=(n==='EXTEND')?'E':'T';
@@ -982,130 +1040,135 @@ function step(p){
       toast('边界已选，点目标');cmdline();return;
     }
     if(!cmd.bound){toast('请先执行 延伸/修剪 选边界');return finish();}
-    var to2=pickAny(p,['LINE','PLINE','CIRCLE','ARC','XLINE','ELLIPSE']);
+    var to2=pickAny(p,['LINE','CIRCLE','ARC']);
     if(!to2||to2===cmd.bound){toast('请点在要修改的线/弧上');return;}
     var did=false;
-    if(to2.t==='CIRCLE'||to2.t==='ARC'||to2.t==='ELLIPSE'){
-      var bs0=segsOf(cmd.bound)[0];
-      if(bs0){
-        var tr=trimCircle(to2,[bs0[0],bs0[1]]);
-        if(tr){to2.t='ARC';to2.start=tr.start;to2.sweep=tr.sweep;did=true;}
+    if(cmd.mode==='T'&&(to2.t==='CIRCLE'||to2.t==='ARC')){
+      var tr=trimCircle(to2,cmd.bound,p);
+      if(tr){
+        var idx=S.objs.indexOf(to2);if(idx>=0)S.objs.splice(idx,1);
+        tr.forEach(function(o,i){o.id=i===0?to2.id:ID++;S.objs.push(o);});did=true;
       }
     } else {
-      did=(cmd.mode==='E')?extendOne(to2,cmd.bound):doTrim(to2,cmd.bound);
+      did=(cmd.mode==='E')?extendOne(to2,cmd.bound,p):doTrim(to2,cmd.bound,p);
     }
     if(did){push();toast(cmd.mode==='E'?'已延长':'已修剪一处');draw();}
     else toast('这里没有可'+(cmd.mode==='E'?'延长':'修剪')+'的交点');
     cmdline();
   }
-  else if(n==='OFFSET'&&view.cmdMode!=='OFFSETPT'){
+  else if(n==='OFFSET'){
     if(!S.sel.length){toast('请先选中要偏移的对象');return finish();}
-    var os=S.sel[0];
-    if(['LINE','PLINE','CIRCLE','ARC','XLINE','ELLIPSE'].indexOf(os.t)<0){toast('该对象不支持偏移');return finish();}
-    askNum('偏移距离',fmt(CFG.grid),function(v){
-      view.cmdMode='OFFSETPT';cmd.src=os;var d=parseFloat(v);
-      if(!(d>0)){toast('距离必须大于 0');return finish();}
-      cmd.mode='OFFSET';cmd.off=d;cmd.src=os;cmd.hint='在要偏移的一侧点一下（可连续点）';cmdline();
-    },{title2:'选中对象：'+os.t+'；输入正距离'});
-  }
-  else if(n==='OFFSETPT'){
-    if(!cmd.src){toast('请先点「偏移」并输入距离');return finish();}
-    var src=byId(cmd.src.id)||cmd.src;
-    var cp2=cloneObj([src])[0];cp2.id=ID++;
-    var sgn=1;
-    if(cp2.pts&&cp2.pts.length>1){
-      var d0=norm2(cp2.pts[0],cp2.pts[1]);
-      sgn=cross(cp2.pts[0],cp2.pts[1],p)>=0?1:-1;
-      cp2.pts=cp2.pts.map(function(q){return {x:q.x-d0.dy*sgn*cmd.off,y:q.y+d0.dx*sgn*cmd.off};});
-    } else if(cp2.t==='XLINE'){
-      var nx2=-cp2.d.y,ny2=cp2.d.x;
-      sgn=(nx2*(p.x-cp2.p.x)+ny2*(p.y-cp2.p.y))>=0?1:-1;
-      cp2.p={x:cp2.p.x+nx2*sgn*cmd.off,y:cp2.p.y+ny2*sgn*cmd.off};
-    } else if(cp2.t==='ELLIPSE'){
-      var n2=norm2(cp2.c,p);
-      cp2.c={x:cp2.c.x+n2.dx*cmd.off,y:cp2.c.y+n2.dy*cmd.off};
-    } else {
-      var n3=norm2(cp2.c,p);
-      var side=(dist(p,cp2.c)>=cp2.r)?1:-1;
-      cp2.c={x:cp2.c.x+n3.dx*cmd.off*side,y:cp2.c.y+n3.dy*cmd.off*side};
+    var src=byId(cmd.srcId||S.sel[0].id);
+    if(!src){toast('找不到偏移对象');return finish();}
+    if(['LINE','PLINE','CIRCLE','ARC','XLINE'].indexOf(src.t)<0){toast('目前支持直线、多段线、圆、圆弧和构造线偏移');return finish();}
+    if(cmd.off===undefined){
+      askNum('偏移距离',fmt(CFG.grid),function(v){
+        var d=parseFloat(v);
+        if(!isFinite(d)||d<=0){toast('偏移距离必须是大于 0 的有效数字');return;}
+        cmd.srcId=src.id;cmd.off=d;cmd.hint='在偏移侧点一下；可连续偏移，输入 END 退出';cmdline();
+      },{title2:'选中对象：'+src.t+'；输入正距离'});
+      return;
     }
-    S.objs.push(cp2);push();
-    cmd.hint='继续在侧边点，或「结束」退出';draw();cmdline();
+    var copy=offsetObject(src,p,cmd.off);
+    if(!copy){toast('此侧无法偏移：半径会小于等于 0，或几何线段无效');return;}
+    copy.id=ID++;S.objs.push(copy);push();
+    cmd.hint='已偏移 '+fmt(cmd.off)+'；继续点一侧，输入 END 退出';draw();cmdline();
   }
-  else if(n==='STRETCH'&&view.cmdMode!=='STRETCH2'){
+  else if(n==='STRETCH'){
     if(!S.sel.length){toast('请先框选对象（交叉窗口内的端点被拉伸）');return finish();}
     cmd.pts.push(p);draw();
-    view.cmdMode='STRETCH2';
-    if(cmd.pts.length>=2){
-      var mv2={x:p.x-cmd.pts[0].x,y:p.y-cmd.pts[0].y};
-      if(!mv2.x&&!mv2.y){toast('位移为 0');return finish();}
+    if(cmd.pts.length===2){
       var box2={x0:Math.min(cmd.pts[0].x,p.x),y0:Math.min(cmd.pts[0].y,p.y),
                 x1:Math.max(cmd.pts[0].x,p.x),y1:Math.max(cmd.pts[0].y,p.y)};
-      var cnt=0;
-      S.sel.forEach(function(o){
-        if(o.pts){
-          o.pts=o.pts.map(function(q){return inBox(box2,q)?(cnt++,{x:q.x+mv2.x,y:q.y+mv2.y}):q;});
-        } else if(o.t==='CIRCLE'||o.t==='ARC'||o.t==='ELLIPSE'||o.t==='TEXT'||o.t==='POINT'){
-          if(o.c&&inBox(box2,o.c)){o.c={x:o.c.x+mv2.x,y:o.c.y+mv2.y};cnt++;}
-          else if(o.p&&inBox(box2,o.p)){o.p={x:o.p.x+mv2.x,y:o.p.y+mv2.y};cnt++;}
-        }
-      });
+      cmd.box=box2;cmd.hint='点拉伸基点';cmdline();return;
+    }
+    if(cmd.pts.length===3){cmd.hint='点目标点';cmdline();return;}
+    if(cmd.pts.length===4){
+      var base2=cmd.pts[2],target2=cmd.pts[3];
+      var mv2={x:target2.x-base2.x,y:target2.y-base2.y};
+      if(!mv2.x&&!mv2.y){toast('位移为 0');return finish();}
+      var cnt=stretchObjects(S.sel,cmd.box,mv2);
+      if(!cnt){toast('框选区域内没有可拉伸的控制点');cmd.pts=[];cmd.hint='重新点第一点';draw();cmdline();return;}
       push();finish('拉伸完成，移动了 '+cnt+' 个控制点');
-    } else cmd.hint='点第二点：框内的端点随之移动';cmdline();
+    }else if(cmd.pts.length===1){cmd.hint='点框选区域的对角点';cmdline();}
   }
   else if(n==='LENGTHEN'){
     var lo=pickAny(p,['LINE','PLINE','ARC']);
     if(!lo){toast('请点在直线、多段线或圆弧上');return;}
-    if(!lo.pts&&lo.t!=='ARC'){return finish();}
+    if(lo.t==='PLINE'&&lo.close){toast('暂不支持修改闭合多段线的总长度');return;}
     var Lcur=(lo.t==='ARC')?Math.abs(lo.sweep)*Math.PI/180*lo.r:plineLen(lo);
+    if(Lcur<1e-9){toast('对象长度为 0，无法修改');return;}
+    var atStart;
+    if(lo.t==='ARC'){
+      var arcStart=polar(lo.c,lo.r,lo.start),arcEnd=polar(lo.c,lo.r,lo.start+lo.sweep);
+      atStart=dist(p,arcStart)<=dist(p,arcEnd);
+    }else atStart=dist(p,lo.pts[0])<=dist(p,lo.pts[lo.pts.length-1]);
     askNA('当前长度 '+fmt(Lcur)+CFG.unit,[
       {k:'新总长（0=不改）',d:fmt(Lcur)},
       {k:'增量（±，优先）',d:'0'}
     ],function(v){
-      var nw=parseFloat(v[0])||0,dl2=parseFloat(v[1])||0,target;
-      if(dl2)target=Lcur+dl2;else if(nw>0)target=nw;else{toast('未指定新长度');return finish();}
+      var nw=parseFloat(v[0]),dl2=parseFloat(v[1]),target;
+      if(!isFinite(nw)||!isFinite(dl2)){toast('长度和增量必须是有效数字');return;}
+      if(Math.abs(dl2)>1e-12)target=Lcur+dl2;else if(nw>0)target=nw;else{toast('未指定新长度');return;}
       if(target<=0){toast('长度必须大于 0');return finish();}
       if(lo.t==='ARC'){
-        var kk=(target/Lcur)*(lo.sweep<0?-1:1);
-        lo.sweep=Math.abs(lo.sweep)*(target/Lcur)*(lo.sweep<0?-1:1);
-        if(Math.abs(lo.sweep)>=360)lo.sweep=359.9*(lo.sweep<0?-1:1);
+        var sign=lo.sweep<0?-1:1,newSweep=target/lo.r*180/Math.PI*sign;
+        if(Math.abs(newSweep)>=360){toast('圆弧长度不能达到或超过整圆');return;}
+        if(atStart)lo.start=lo.start+lo.sweep-newSweep;
+        else lo.sweep=newSweep;
       } else {
-        var k2=target/Lcur,a0=lo.pts[0],b0=lo.pts[lo.pts.length-1];
-        lo.pts[lo.pts.length-1]={x:a0.x+(b0.x-a0.x)*k2,y:a0.y+(b0.y-a0.y)*k2};
+        var endIndex=atStart?0:lo.pts.length-1,adjIndex=atStart?1:lo.pts.length-2;
+        var endpoint=lo.pts[endIndex],adjacent=lo.pts[adjIndex],segmentLength=dist(endpoint,adjacent);
+        var newSegmentLength=segmentLength+(target-Lcur);
+        if(newSegmentLength<=1e-9){toast('新长度会使末端线段退化');return;}
+        var dir=norm2(adjacent,endpoint);
+        lo.pts[endIndex]={x:adjacent.x+dir.dx*newSegmentLength,y:adjacent.y+dir.dy*newSegmentLength};
       }
       push();finish('长度改为 '+fmt(target)+CFG.unit);
     });
   }
   else if(n==='BREAK'){
-    var bk=pickAny(p,['LINE','PLINE','ARC','CIRCLE','ELLIPSE','XLINE']);
-    if(!bk){toast('请点在线、圆弧或构造线上');return;}
-    if(!cmd.b1){cmd.b1=bk;cmd.p1=p;cmd.hint='点第二个打断点（两点之间被删除）';draw();cmdline();
+    var bk=pickAny(p,['LINE','ARC','CIRCLE']);
+    if(!bk){toast('请点在线段、圆或圆弧上');return;}
+    var cutParam;
+    if(bk.t==='LINE'){
+      cutParam=Math.max(0,Math.min(1,dotU(bk.pts[0],bk.pts[1],p)));
+    }else{
+      var pickedAngle=(Math.atan2(p.y-bk.c.y,p.x-bk.c.x)*180/Math.PI-CFG.angBase+360)%360;
+      if(bk.t==='CIRCLE')cutParam=pickedAngle;
+      else{
+        var ad=bk.sweep>=0?pickedAngle-bk.start:bk.start-pickedAngle;
+        ad=(ad%360+360)%360;cutParam=ad/Math.abs(bk.sweep);
+        if(cutParam>1+1e-6){toast('断点不在圆弧范围内');return;}
+        cutParam=Math.max(0,Math.min(1,cutParam));
+      }
+    }
+    if(!cmd.b1){cmd.b1=bk;cmd.p1=cutParam;cmd.hint='点第二个打断点（两点之间将被删除）';draw();cmdline();
       toast('第一断点已定，点第二点');return;}
     if(cmd.b1!==bk){toast('第二点需在同一对象上，请重新点第一点');cmd.b1=null;return;}
-    var cutA=cmd.p1,cutB=p;
-    if(bk.t==='CIRCLE'||bk.t==='ARC'||bk.t==='ELLIPSE'){
-      var aa=(ang(bk.c,cutA)),bb3=(ang(bk.c,cutB));
-      var dif=Math.abs(aa-bb3);if(dif>180)dif=360-dif;
-      bk.t='ARC';bk.start=Math.min(aa,bb3);bk.sweep=dif;
-      push();finish('已打断为圆弧（去掉 '+(dif>1?'短弧':'小段')+'）');return;
+    var pA=cmd.p1,pB=cutParam,eps=1e-6;
+    if(Math.abs(pA-pB)<eps){toast('两个断点太近');cmd.b1=null;cmd.hint='重新点第一个打断点';cmdline();return;}
+    if(bk.t==='LINE'){
+      var low=Math.min(pA,pB),high=Math.max(pA,pB),aLine=bk.pts[0],bLine=bk.pts[1],pieces=[];
+      if(low>eps)pieces.push([aLine,lerp(aLine,bLine,low)]);
+      if(high<1-eps)pieces.push([lerp(aLine,bLine,high),bLine]);
+      var index=S.objs.indexOf(bk);if(index>=0)S.objs.splice(index,1);
+      pieces.forEach(function(pts,i){var part=cloneObj([bk])[0];part.id=i===0?bk.id:ID++;part.t='LINE';part.pts=pts;S.objs.push(part);});
+      push();setSel([]);finish(pieces.length?'已打断线段，保留 '+pieces.length+' 段':'已删除整条线段');return;
     }
-    var sg2=segsOf(bk);
-    if(!sg2.length){toast('该对象不支持打断');return finish();}
-    var na=[];
-    for(var si3=0;si3<sg2.length;si3++){
-      var s3=sg2[si3];
-      var ua=Math.max(0,Math.min(1,dotU(s3[0],s3[1],cutA)));
-      var ub=Math.max(0,Math.min(1,dotU(s3[0],s3[1],cutB)));
-      if(Math.abs(ua-ub)>0.02){
-        var loU=Math.min(ua,ub),hiU=Math.max(ua,ub);
-        na.push({x:s3[0].x+(s3[1].x-s3[0].x)*loU,y:s3[0].y+(s3[1].y-s3[0].y)*loU});
-        na.push({x:s3[0].x+(s3[1].x-s3[0].x)*hiU,y:s3[0].y+(s3[1].y-s3[0].y)*hiU});
-      } else { na.push(s3[0]); }
+    var arcs=[];
+    if(bk.t==='CIRCLE'){
+      var span=(pA-pB+360)%360;if(span<eps||360-span<eps){toast('两个断点太近');cmd.b1=null;return;}
+      var rem=cloneObj([bk])[0];rem.id=bk.id;rem.t='ARC';rem.start=pB;rem.sweep=360-span;arcs.push(rem);
+    }else{
+      var loArc=Math.min(pA,pB),hiArc=Math.max(pA,pB),sgn=bk.sweep<0?-1:1,absSweep=Math.abs(bk.sweep);
+      if(loArc>eps){var first=cloneObj([bk])[0];first.id=bk.id;first.sweep=sgn*absSweep*loArc;arcs.push(first);}
+      if(hiArc<1-eps){var second=cloneObj([bk])[0];second.id=arcs.length?ID++:bk.id;
+        second.start=bk.start+sgn*absSweep*hiArc;second.sweep=sgn*absSweep*(1-hiArc);arcs.push(second);}
     }
-    if(bk.close&&na.length>1)na.push(na[0]);
-    if(na.length<2){toast('两断点太近，未打断');return finish();}
-    bk.pts=na;bk.close=false;bk.t='PLINE';
-    push();finish('已打断，剩余 '+na.length+' 点');
+    var arcIndex=S.objs.indexOf(bk);if(arcIndex>=0)S.objs.splice(arcIndex,1);
+    arcs.forEach(function(o){S.objs.push(o);});
+    push();setSel([]);finish(arcs.length?'已打断圆弧，保留 '+arcs.length+' 段':'已删除整段圆弧');
   }
   else if(n==='JOIN'){
     if(S.sel.length<2){toast('请选中 2 个以上首尾相接的线段');return finish();}
@@ -1126,7 +1189,8 @@ function step(p){
         }
       }
       var closed=(chain.length>3&&dist(chain[0],chain[chain.length-1])<1e-6);
-      merged.push(newObj('PLINE',{pts:closed?chain.slice(0,-1):chain,close:closed}));
+      var joined=cloneObj([o])[0];joined.t='PLINE';joined.pts=closed?chain.slice(0,-1):chain;joined.close=closed;
+      merged.push(joined);
     });
     srcs.forEach(function(o){if(!used[o.id])merged.push(o);});
     S.objs=S.objs.filter(function(o){return srcs.indexOf(o)<0;}).concat(merged);
@@ -1134,21 +1198,7 @@ function step(p){
   }
   else if(n==='CHPROP'){
     if(!S.sel.length){toast('请先选中对象');return finish();}
-    askNA('修改选中对象属性',[
-      {k:'图层名（空=不改）',d:cur},
-      {k:'颜色（BYLAYER/red/#ff0000 空=不改）',d:'BYLAYER'},
-      {k:'线型（solid/dash/dot/center 空=不改）',d:'solid'}
-    ],function(v){
-      var ln=(v[0]||'').trim(),co=(v[1]||'').trim(),lt=(v[2]||'').trim();
-      if(ln&&!layerOf(ln))LAYERS.push({n:ln,c:'#8b98a7',lt:'solid',h:false,l:false});
-      S.sel.forEach(function(o){
-        if(ln)o.layer=ln;
-        if(co)o.color=co;
-        if(lt&&o.pts!==undefined)o.lt=lt;
-      });
-      if(typeof renderLayers==='function')renderLayers();
-      push();finish('已修改 '+S.sel.length+' 个对象的属性');
-    });
+    editSelectedProps(function(){finish('已修改对象属性');});
   }
   else if(n==='MEASURE'){
     var mo=pickAny(p);
@@ -1181,14 +1231,17 @@ function step(p){
       var L1=cmd.sel[0],L2=cmd.sel[1];
       if(n==='FILLET'){
         askNum('圆角半径',fmt(CFG.grid),function(v){
-          var r=parseFloat(v)||0,ok=doFillet(L1,L2,r);
+          var r=parseFloat(v);if(!isFinite(r)||r<0){toast('圆角半径必须是非负有效数字');return;}
+          var ok=doFillet(L1,L2,r);
           if(ok){push();finish('圆角已生成 R='+fmt(r));}
-          else{toast('无法圆角：两线平行或不相交');cmd.sel=[];draw();finish();}
-        },{title2:'0=直接伸到交点；两线段需能相交'});
+          else{toast('圆角失败：请选择相交的直线，且半径须适合线段长度');cmd.sel=[];draw();finish();}
+        },{title2:'输入 0 可仅修剪/延伸至交点；正数为圆角半径'});
       } else askNA('倒角距离',[{k:'第一距离',d:fmt(CFG.grid)},{k:'第二距离',d:fmt(CFG.grid)}],function(v){
-        var ok=doChamfer(L1,L2,parseFloat(v[0])||0,parseFloat(v[1])||0);
+        var d1=parseFloat(v[0]),d2=parseFloat(v[1]);
+        if(!isFinite(d1)||!isFinite(d2)||d1<0||d2<0){toast('倒角距离必须是非负有效数字');return;}
+        var ok=doChamfer(L1,L2,d1,d2);
         if(ok){push();finish('倒角已生成');}
-        else{toast('无法倒角：两线平行或不相交');cmd.sel=[];draw();finish();}
+        else{toast('倒角失败：请选择相交直线并输入不超过线段长度的距离');cmd.sel=[];draw();finish();}
       });
     }}
   else if(n==='PAN'){/* 手势处理 */}
@@ -1197,13 +1250,105 @@ function step(p){
 function dotU(a,b,p){var L=(b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)||1;
   return ((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/L;}
 function cloneObj(arr){return clone(arr);}
-function applyMove(arr,mv){arr.forEach(function(o){trObj(o,function(q){return {x:q.x+mv.x,y:q.y+mv.y};});});}
-function trObj(o,f){
+function applyMove(arr,mv){arr.forEach(function(o){trObj(o,function(q){return {x:q.x+mv.x,y:q.y+mv.y};},1);});}
+function trObj(o,f,scale){
+  scale=scale===undefined?1:scale;
+  var origin=f({x:0,y:0});
+  function vec(v){var q=f(v);return {x:q.x-origin.x,y:q.y-origin.y};}
+  function angle(deg,base){
+    var r=(deg+(base||0))*Math.PI/180,v=vec({x:Math.cos(r),y:Math.sin(r)});
+    var a=Math.atan2(v.y,v.x)*180/Math.PI-(base||0);
+    return (a%360+360)%360;
+  }
+  var det=vec({x:1,y:0}).x*vec({x:0,y:1}).y-vec({x:1,y:0}).y*vec({x:0,y:1}).x;
   if(o.pts)o.pts=o.pts.map(f);
   if(o.p)o.p=f(o.p);
   if(o.c)o.c=f(o.c);
-  if(o.b)o.b={x0:f(o.b).x,y0:f({x:o.b.x0,y:o.b.y0}).y,x1:f({x:o.b.x1,y:o.b.y0}).x,y1:f({x:o.b.x0,y:o.b.y1}).y};
+  if(o.A)o.A=f(o.A);
+  if(o.B)o.B=f(o.B);
   if(o.lp)o.lp=f(o.lp);
+  if(o.b&&typeof o.b==='object'){
+    var corners=[f({x:o.b.x0,y:o.b.y0}),f({x:o.b.x0,y:o.b.y1}),f({x:o.b.x1,y:o.b.y0}),f({x:o.b.x1,y:o.b.y1})];
+    o.b={x0:Math.min.apply(null,corners.map(function(q){return q.x;})),
+      y0:Math.min.apply(null,corners.map(function(q){return q.y;})),
+      x1:Math.max.apply(null,corners.map(function(q){return q.x;})),
+      y1:Math.max.apply(null,corners.map(function(q){return q.y;}))};
+  }
+  if(o.segs)o.segs=o.segs.map(function(seg){return seg.map(f);});
+  if(o.t==='CIRCLE'||o.t==='ARC')o.r*=scale;
+  if(o.t==='ARC'){o.start=angle(o.start,CFG.angBase);if(det<0)o.sweep=-o.sweep;}
+  if(o.t==='ELLIPSE'){o.a*=scale;o.b*=scale;o.rot=angle(o.rot||0,0)*Math.PI/180;}
+  if(o.t==='XLINE'){
+    var d=vec(o.d),dl=Math.hypot(d.x,d.y)||1;o.d={x:d.x/dl,y:d.y/dl};
+  }
+  if(o.h)o.h*=scale;
+}
+function offsetObject(src,p,distance){
+  var o=cloneObj([src])[0],side=1;
+  if(o.t==='LINE'||o.t==='PLINE'){
+    var edges=segsOf(o),best=1e9,edge=null;
+    edges.forEach(function(s){
+      var u=dotU(s[0],s[1],p),t=Math.max(0,Math.min(1,u));
+      var q=lerp(s[0],s[1],t),dd=dist(p,q);
+      if(dd<best){best=dd;edge=s;}
+    });
+    if(!edge)return null;
+    side=cross(edge[0],edge[1],p)>=0?1:-1;
+    var shifted=edges.map(function(s){
+      var v=norm2(s[0],s[1]);if(v.L<1e-9)return null;
+      var nx=-v.dy*side*distance,ny=v.dx*side*distance;
+      return [{x:s[0].x+nx,y:s[0].y+ny},{x:s[1].x+nx,y:s[1].y+ny}];
+    });
+    if(shifted.some(function(s){return !s;}))return null;
+    var pts=[],closed=o.t==='PLINE'&&o.close;
+    for(var i=0;i<shifted.length;i++){
+      var prev=shifted[(i+shifted.length-1)%shifted.length],next=shifted[i];
+      if(!closed&&i===0){pts.push(next[0]);continue;}
+      var hit=lineInt(prev[0],prev[1],next[0],next[1]);
+      if(hit&&isFinite(hit.x)&&isFinite(hit.y))pts.push(hit);
+      else pts.push({x:(prev[1].x+next[0].x)/2,y:(prev[1].y+next[0].y)/2});
+    }
+    if(!closed)pts.push(shifted[shifted.length-1][1]);
+    o.pts=pts;return o;
+  }
+  if(o.t==='XLINE'){
+    var nx=-o.d.y,ny=o.d.x;
+    side=nx*(p.x-o.p.x)+ny*(p.y-o.p.y)>=0?1:-1;
+    o.p={x:o.p.x+nx*side*distance,y:o.p.y+ny*side*distance};return o;
+  }
+  if(o.t==='CIRCLE'||o.t==='ARC'){
+    side=dist(p,o.c)>=o.r?1:-1;
+    o.r+=side*distance;
+    if(o.r<=1e-9)return null;
+    return o;
+  }
+  return null;
+}
+function stretchObjects(objects,box,mv){
+  var count=0;
+  function movePoint(q){
+    if(!q||!pointInBox(box,q))return q;
+    count++;return {x:q.x+mv.x,y:q.y+mv.y};
+  }
+  objects.forEach(function(o){
+    if(o.pts)o.pts=o.pts.map(movePoint);
+    if(o.p)o.p=movePoint(o.p);
+    if(o.c){
+      if(pointInBox(box,o.c)){applyMove([o],mv);count++;return;}
+    }
+    if(o.A)o.A=movePoint(o.A);
+    if(o.B)o.B=movePoint(o.B);
+    if(o.lp)o.lp=movePoint(o.lp);
+    if(o.segs){
+      o.segs=o.segs.map(function(seg){return seg.map(movePoint);});
+      var all=[];o.segs.forEach(function(seg){all=all.concat(seg);});
+      if(all.length)o.b={x0:Math.min.apply(null,all.map(function(q){return q.x;})),
+        y0:Math.min.apply(null,all.map(function(q){return q.y;})),
+        x1:Math.max.apply(null,all.map(function(q){return q.x;})),
+        y1:Math.max.apply(null,all.map(function(q){return q.y;}))};
+    }
+  });
+  return count;
 }
 function rot(q,base,da){var a=da*Math.PI/180,dx=q.x-base.x,dy=q.y-base.y;
   return {x:base.x+dx*Math.cos(a)-dy*Math.sin(a),y:base.y+dx*Math.sin(a)+dy*Math.cos(a)};}
@@ -1216,6 +1361,13 @@ function segsOf(o){var r=[];
   if(o.t==='LINE'||o.t==='PLINE'){for(var i=0;i<o.pts.length-1;i++)r.push([o.pts[i],o.pts[i+1]]);
     if(o.t==='PLINE'&&o.close)r.push([o.pts[o.pts.length-1],o.pts[0]]);}
   return r;}
+function boundarySegments(o){
+  if(o.t==='XLINE'){
+    var ext=o.ext||1e6;
+    return [[{x:o.p.x-o.d.x*ext,y:o.p.y-o.d.y*ext},{x:o.p.x+o.d.x*ext,y:o.p.y+o.d.y*ext}]];
+  }
+  return segsOf(o);
+}
 function doExtend(t,bound){
   var bs=segsOf(bound),hit=null;
   segsOf(t).forEach(function(s){
@@ -1226,49 +1378,58 @@ function doExtend(t,bound){
   if(!hit)return false;
   t.pts[t.pts.length-1]=hit;draw();return true;
 }
-function doTrim(t,bound){
-  var bs=segsOf(bound),cut=null,si=-1;
-  segsOf(t).forEach(function(s,i){
-    bs.forEach(function(b){
-      var q=segInt(s[0],s[1],b[0],b[1]);if(q){cut=q;si=i;}});});
-  if(!cut)return false;
-  var A=t.pts[si],B=t.pts[si+1],dA=dist(A,cut),dB=dist(B,cut);
-  if(dA<dB)t.pts[si]=cut;else t.pts[si+1]=cut;
+function doTrim(t,bound,p){
+  if(t.t!=='LINE'||!t.pts||t.pts.length!==2)return false;
+  var bs=boundarySegments(bound),hits=[],a=t.pts[0],b=t.pts[1];
+  bs.forEach(function(edge){
+    var q=lineInt(a,b,edge[0],edge[1]);if(!q)return;
+    var u=dotU(edge[0],edge[1],q),v=dotU(a,b,q);
+    if(u>=-1e-8&&u<=1+1e-8&&v>1e-8&&v<1-1e-8)hits.push(q);
+  });
+  if(!hits.length)return false;
+  hits.sort(function(x,y){return dist(x,p)-dist(y,p);});
+  if(dist(p,a)<=dist(p,b))t.pts[0]=hits[0];else t.pts[1]=hits[0];
   draw();return true;
 }
 function doFillet(L1,L2,R){
-  var s1=segsOf(L1)[0],s2=segsOf(L2)[0];
-  if(!s1||!s2){toast('请选择直线对象');return finish();}
-  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);
-  if(!ip){toast('两线平行，不能圆角');return finish();}
-  var d1=norm2(s1[0],s1[1]),d2=norm2(s2[0],s2[1]);
-  var c1=Math.abs(cross(ip,s1[0],s2[0]))<1e-6?-1:1;
-  var c2=Math.abs(cross(ip,s2[0],s1[0]))<1e-6?-1:1;
-  var p1={x:ip.x+d1.dx*c1*R,y:ip.y+d1.dy*c1*R};
-  var p2={x:ip.x+d2.dx*c2*R,y:ip.y+d2.dy*c2*R};
-  var t1=threePointCircle(p1,ip,p2);
-  if(!t1){toast('半径不合适，圆角失败');return finish();}
-  var a1=(Math.atan2(p1.y-t1.c.y,p1.x-t1.c.x)*180/Math.PI-CFG.angBase)%360;
-  var a2=(Math.atan2(p2.y-t1.c.y,p2.x-t1.c.x)*180/Math.PI-CFG.angBase)%360;
-  if(a1<0)a1+=360;if(a2<0)a2+=360;
-  var sw=a2-a1;if(cross(p1,ip,p2)<0){sw-=360;if(sw<-360)sw+=360;}else{while(sw<0)sw+=360;}
-  L1.pts[L1.pts.length-1]=p1;L2.pts[0]=p2;
-  S.objs.push(newObj('ARC',{c:t1.c,r:t1.r,start:a1,sweep:sw}));
-  push();finish('圆角完成 R='+fmt(R));
+  if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(R)||R<0)return false;
+  var s1=L1.pts,s2=L2.pts;
+  if(!s1||!s2||s1.length!==2||s2.length!==2)return false;
+  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);if(!ip)return false;
+  var i1=dist(ip,s1[0])<=dist(ip,s1[1])?0:1,i2=dist(ip,s2[0])<=dist(ip,s2[1])?0:1;
+  var far1=s1[1-i1],far2=s2[1-i2],v1=norm2(ip,far1),v2=norm2(ip,far2);
+  if(v1.L<1e-9||v2.L<1e-9)return false;
+  var dot=Math.max(-1,Math.min(1,v1.dx*v2.dx+v1.dy*v2.dy)),theta=Math.acos(dot);
+  if(theta<1e-6||Math.abs(Math.PI-theta)<1e-6)return false;
+  var t=R===0?0:R/Math.tan(theta/2);
+  if(t>v1.L+1e-8||t>v2.L+1e-8)return false;
+  var p1={x:ip.x+v1.dx*t,y:ip.y+v1.dy*t},p2={x:ip.x+v2.dx*t,y:ip.y+v2.dy*t};
+  var fillet=null;
+  if(R>0){
+    var bis={x:v1.dx+v2.dx,y:v1.dy+v2.dy},bl=Math.hypot(bis.x,bis.y);
+    if(bl<1e-9)return false;
+    var center={x:ip.x+bis.x/bl*R/Math.sin(theta/2),y:ip.y+bis.y/bl*R/Math.sin(theta/2)};
+    var a1=ang(center,p1),a2=ang(center,p2);
+    var turn=(p1.x-center.x)*(p2.y-center.y)-(p1.y-center.y)*(p2.x-center.x);
+    var sw=a2-a1;
+    if(turn>0){while(sw<=0)sw+=360;}else{while(sw>=0)sw-=360;}
+    fillet=newObj('ARC',{c:center,r:R,start:a1,sweep:sw});
+  }
+  s1[i1]=p1;s2[i2]=p2;
+  if(fillet)S.objs.push(fillet);
+  return true;
 }
 function doChamfer(L1,L2,d1,d2){
-  var s1=segsOf(L1)[0],s2=segsOf(L2)[0];
-  if(!s1||!s2){toast('请选择直线对象');return finish();}
-  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);
-  if(!ip){toast('两线平行，不能倒角');return finish();}
-  var u1=norm2(s1[0],s1[1]),u2=norm2(s2[0],s2[1]);
-  function sideAt(s,pt){return dist(s[0],pt)<dist(s[1],pt)?0:1;}
-  var p1={x:ip.x+u1.dx*(sideAt(s1,ip)===0?d1:-d1),y:ip.y+u1.dy*(sideAt(s1,ip)===0?d1:-d1)};
-  var p2={x:ip.x+u2.dx*(sideAt(s2,ip)===0?d2:-d2),y:ip.y+u2.dy*(sideAt(s2,ip)===0?d2:-d2)};
-  if(sideAt(s1,ip)===0)L1.pts[0]=p1;else L1.pts[L1.pts.length-1]=p1;
-  if(sideAt(s2,ip)===0)L2.pts[0]=p2;else L2.pts[L2.pts.length-1]=p2;
+  if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(d1)||!isFinite(d2)||d1<0||d2<0||d1+d2<=0)return false;
+  var s1=L1.pts,s2=L2.pts;if(!s1||!s2||s1.length!==2||s2.length!==2)return false;
+  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);if(!ip)return false;
+  var i1=dist(ip,s1[0])<=dist(ip,s1[1])?0:1,i2=dist(ip,s2[0])<=dist(ip,s2[1])?0:1;
+  var v1=norm2(ip,s1[1-i1]),v2=norm2(ip,s2[1-i2]);
+  if(d1>v1.L+1e-8||d2>v2.L+1e-8)return false;
+  var p1={x:ip.x+v1.dx*d1,y:ip.y+v1.dy*d1},p2={x:ip.x+v2.dx*d2,y:ip.y+v2.dy*d2};
+  s1[i1]=p1;s2[i2]=p2;
   S.objs.push(newObj('LINE',{pts:[p1,p2]}));
-  push();finish('倒角完成');
+  return true;
 }
 function intersectAll(a,b){
   var res=[],i,j;
@@ -1326,40 +1487,68 @@ function measurePts(A,B,segLen){
   for(i=1;i<=n;i++)r.push(lerp(A,B,i*segLen/L));
   return r;
 }
-/* 射线法求圆/弧与轮廓的交点参数，用于修剪圆 */
-function trimCircle(c,cut){
-  var hits=[],i,s=segsOf(c);
-  if(!s.length)return null;
-  s.forEach(function(seg){
-    var q=segInt(seg[0],seg[1],cut[0],cut[1]);
-    if(q)hits.push((Math.atan2(q.y-c.c.y,q.x-c.c.x)*180/Math.PI-CFG.angBase+360)%360);
-  });
-  if(!hits.length)return null;
-  var st=c.start,sw=c.sweep,e=st+sw;
-  hits=hits.filter(function(a){
-    var x=a;while(x<st-360)x+=360;while(x>st+360)x-=360;
-    return x>=Math.min(st,e)&&x<=Math.max(st,e);
-  });
-  if(hits.length<2)return null;
-  var segLen=Math.abs(hits[0]-hits[1]);
-  if(sw>0)return {start:Math.min(hits[0],hits[1]),sweep:Math.max(hits[0],hits[1])-Math.min(hits[0],hits[1])};
-  return {start:Math.max(hits[0],hits[1]),sweep:-Math.abs(segLen)};
-}
-/* 单对象延伸：端点投到边界线上 */
-function extendOne(t,bound){
-  var bs=segsOf(bound),hit=null,best=1e9;
-  segsOf(t).forEach(function(s){
-    bs.forEach(function(b){
-      var q=lineInt(s[0],s[1],b[0],b[1]);
-      if(!q)return;
-      var d=dist(q,s[0]);
-      if(d>1e-6&&d<best){best=d;hit=q;}
+/* 修剪圆或圆弧：保留被选中区间之外的弧段。 */
+function trimCircle(c,bound,p){
+  var edges=boundarySegments(bound),angles=[];
+  if(!edges.length)return null;
+  edges.forEach(function(edge){
+    circleLineInt(c.c,c.r,edge[0],edge[1]).forEach(function(q){
+      var u=dotU(edge[0],edge[1],q);
+      if(u>=-1e-8&&u<=1+1e-8){
+        var a=(Math.atan2(q.y-c.c.y,q.x-c.c.x)*180/Math.PI-CFG.angBase+360)%360;
+        if(!angles.some(function(v){return Math.abs(v-a)<1e-6||Math.abs(Math.abs(v-a)-360)<1e-6;}))angles.push(a);
+      }
     });
   });
+  if(angles.length<2)return null;
+  angles.sort(function(a,b){return a-b;});
+  var pickAngle=(Math.atan2(p.y-c.c.y,p.x-c.c.x)*180/Math.PI-CFG.angBase+360)%360;
+  if(c.t==='CIRCLE'){
+    var interval=-1,span=0;
+    for(var i=0;i<angles.length;i++){
+      var start=angles[i],end=i===angles.length-1?angles[0]+360:angles[i+1],test=pickAngle;
+      while(test<start)test+=360;
+      if(test>start+1e-6&&test<end-1e-6){interval=i;span=end-start;break;}
+    }
+    if(interval<0)return null;
+    var out=cloneObj([c])[0],endAngle=interval===angles.length-1?angles[0]+360:angles[interval+1];
+    out.t='ARC';out.start=endAngle%360;out.sweep=360-span;return [out];
+  }
+  var sign=c.sweep<0?-1:1,extent=Math.abs(c.sweep),params=[];
+  angles.forEach(function(a){
+    var delta=sign>0?a-c.start:c.start-a;delta=(delta%360+360)%360;
+    var t=delta/extent;if(t>1e-8&&t<1-1e-8)params.push(t);
+  });
+  params.sort(function(a,b){return a-b;});
+  if(params.length<2)return null;
+  var pickDelta=sign>0?pickAngle-c.start:c.start-pickAngle;
+  pickDelta=(pickDelta%360+360)%360;
+  var pickT=pickDelta/extent,breaks=[0].concat(params,[1]),remove=-1;
+  for(var j=0;j<breaks.length-1;j++){
+    if(pickT>breaks[j]+1e-6&&pickT<breaks[j+1]-1e-6){remove=j;break;}
+  }
+  if(remove<0)return null;
+  var pieces=[];
+  for(var k=0;k<breaks.length-1;k++){
+    if(k===remove)continue;
+    var lo=breaks[k],hi=breaks[k+1],piece=cloneObj([c])[0];
+    piece.start=c.start+sign*extent*lo;piece.sweep=sign*extent*(hi-lo);pieces.push(piece);
+  }
+  return pieces;
+}
+/* 单对象延伸：端点投到边界线上 */
+function extendOne(t,bound,p){
+  if(t.t!=='LINE'||!t.pts||t.pts.length!==2)return false;
+  var a=t.pts[0],b=t.pts[1],startSide=dist(p,a)<=dist(p,b),edges=boundarySegments(bound),hit=null,best=1e9;
+  edges.forEach(function(edge){
+    var q=lineInt(a,b,edge[0],edge[1]);if(!q)return;
+    var u=dotU(a,b,q),v=dotU(edge[0],edge[1],q);
+    if(v<-1e-8||v>1+1e-8||(startSide?u>=-1e-8:u<=1+1e-8))return;
+    var score=Math.abs(u-(startSide?0:1));
+    if(score<best){best=score;hit=q;}
+  });
   if(!hit)return false;
-  var last=t.pts.length-1;
-  if(dist(hit,t.pts[0])<dist(hit,t.pts[last]))t.pts[0]=hit;else t.pts[last]=hit;
-  draw();return true;
+  t.pts[startSide?0:1]=hit;draw();return true;
 }
 /* 点选对象（含文字/填充/圆，命中容差内取最近） */
 function pickAny(p,only){
@@ -1378,8 +1567,21 @@ function pickAny(p,only){
     }
     else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
+    else if(o.t==='XLINE')d=Math.abs((p.x-o.p.x)*o.d.y-(p.y-o.p.y)*o.d.x);
+    else if(o.t==='ELLIPSE'){
+      var er=(o.rot||0)*Math.PI/180,ex=p.x-o.c.x,ey=p.y-o.c.y;
+      var lx=ex*Math.cos(er)+ey*Math.sin(er),ly=-ex*Math.sin(er)+ey*Math.cos(er);
+      d=Math.abs(Math.sqrt((lx*lx)/(o.a*o.a)+(ly*ly)/(o.b*o.b))-1)*Math.min(o.a,o.b);
+    }
     else if(o.t==='TEXT'||o.t==='HATCH'){var bb=bbox(o);d=(bb&&hitBox(bb,p))?0:9999;}
     else if(o.t==='POINT'){d=dist(p,o.p);}
+    else if(o.t==='DIM'){
+      var dp=[o.A,o.lp,o.B].filter(function(q){return !!q;});
+      for(var di=0;di<dp.length-1;di++){
+        var dv=norm2(dp[di],dp[di+1]),du=Math.max(0,Math.min(1,dotU(dp[di],dp[di+1],p)));
+        d=Math.min(d,dist(p,{x:dp[di].x+dv.dx*dv.L*du,y:dp[di].y+dv.dy*dv.L*du}));
+      }
+    }
     if(d<bd){bd=d;best=o;}
   }
   return best;
@@ -1431,8 +1633,9 @@ function mkDim(type,A,B,lp){
   var o=newObj('DIM',{type:type,A:A,B:B,lp:lp,layer:CFG.dim.layer});
   return o;
 }
-function drawDim(o){
+function drawDim(o,selected){
   var d=CFG.dim,A=o.A,B=o.B,lp=o.lp,col=colorOf(o),L=layerOf(o.layer);
+  if(selected)col='#f0a020';
   ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1.1;ctx.setLineDash([]);
   var ax=cx(A.x),ay=cy(A.y),bx=cx(B.x),by=cy(B.y),lx=cx(lp.x),ly=cy(lp.y);
   if(o.type==='RAD'){
@@ -1441,6 +1644,7 @@ function drawDim(o){
     var t='R'+fmt(dist(o.A,o.B));
     ctx.font=(CFG.dim.textH*view.k*.9)+'px sans-serif';ctx.textBaseline='middle';
     ctx.fillText(t,(lx+cx(o.A.x))/2,(ly+cy(o.A.y))/2-6);
+    if(selected)drawDimGrips(o);
     return;
   }
   /* 尺寸线 */
@@ -1469,6 +1673,11 @@ function drawDim(o){
     ctx.rotate(-ang(A,B)*Math.PI/180);ctx.textAlign='center';
     ctx.fillText(txt,0,-d.textH*view.k*.8);ctx.restore();ctx.textAlign='left';}
   else ctx.fillText(txt,lx-tw/2,ly-d.textH*view.k*.8);
+  if(selected)drawDimGrips(o);
+}
+function drawDimGrips(o){
+  ctx.setLineDash([]);ctx.fillStyle='#f0a020';
+  [o.A,o.B,o.lp].forEach(function(p){if(p)ctx.fillRect(cx(p.x)-3,cy(p.y)-3,6,6);});
 }
 
 /* ============ 弹窗工具 ============ */
@@ -1653,6 +1862,29 @@ function showProp(){
   }
   document.getElementById('mProp').classList.add('on');
 }
+function editSelectedProps(done){
+  if(!S.sel.length){toast('请先选中对象');return;}
+  askNA('修改选中对象属性',[
+    {k:'图层名（空=不改）',d:''},
+    {k:'颜色（BYLAYER、颜色名或 #HEX；空=不改）',d:''},
+    {k:'线型（solid、dash、dot、center；空=不改）',d:''}
+  ],function(v){
+    var ln=(v[0]||'').trim(),co=(v[1]||'').trim(),lt=(v[2]||'').trim();
+    if(co&&co.toUpperCase()!=='BYLAYER'&&!/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(co)){
+      toast('颜色请输入颜色名、#HEX 或 BYLAYER');return;
+    }
+    if(lt&&!/^(solid|dash|dot|center)$/i.test(lt)){toast('线型请输入 solid、dash、dot 或 center');return;}
+    if(ln&&!LAYERS.some(function(layer){return layer.n===ln;}))
+      LAYERS.push({n:ln,c:'#8b98a7',lt:'solid',h:false,l:false});
+    S.sel.forEach(function(o){
+      if(ln)o.layer=ln;
+      if(co)o.color=co.toUpperCase()==='BYLAYER'?'BYLAYER':co;
+      if(lt)o.lt=lt.toLowerCase();
+    });
+    renderLayers();push();draw();
+    if(done)done();
+  });
+}
 function geoText(o){
   var s='';
   if(o.pts){o.pts.forEach(function(p,i){s+='<div class="kv"><span>点'+(i+1)+'</span><b>'+fmt(p.x)+', '+fmt(p.y)+'</b></div>';});
@@ -1836,8 +2068,8 @@ function pos(e){return toCanvas(e);}
 var PTR={},actPid=null,gesture=null,lastTap=0,selWin=null;
 function W(){return cv.width/DPR;}function H(){return cv.height/DPR;}
 function clampK(k){return Math.max(0.2,Math.min(k,600));}
-function zAt(k,fx,fy){k=clampK(k);var c=toCanvas({clientX:fx,clientY:fy});return {k:k,cx:view.cx+(c.x-CW()/2)*(1/view.k-1/k),cy:view.cy+(c.y-CH()/2)*(1/view.k-1/k)};}   /* 画布CSS像素 + Y向下为正 */
-function zoomTo(f,fx,fy){var nk=clampK(view.k*f);var c=toCanvas({clientX:fx,clientY:fy});view.cx+=(c.x-CW()/2)*(1/view.k-1/nk);view.cy+=(c.y-CH()/2)*(1/view.k-1/nk);view.k=nk;draw();}
+function zAt(k,fx,fy){k=clampK(k);var c=toCanvas({clientX:fx,clientY:fy});return {k:k,cx:view.cx+(c.x-vw()/2)*(1/view.k-1/k),cy:view.cy-(c.y-vh()/2)*(1/view.k-1/k)};}
+function zoomTo(f,fx,fy){var nk=clampK(view.k*f);var c=toCanvas({clientX:fx,clientY:fy});view.cx+=(c.x-vw()/2)*(1/view.k-1/nk);view.cy-=(c.y-vh()/2)*(1/view.k-1/nk);view.k=nk;draw();}
 function hitAll(p){var o=pick(p);return o?[o]:[];}
 function ptrGestures(){
   var ids=[];for(var k in PTR)if(PTR.hasOwnProperty(k))ids.push(+k);
@@ -1854,7 +2086,7 @@ function ptrGestures(){
   if(actPid===null)actPid=p.id;
   if(p.pointerType==='mouse'&&p.button===2){gesture={mode:'mpan',x:p.x,y:p.y,k:view.k,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
   if(view.panMode){gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
-  gesture={mode:'maybe',x:p.x,y:p.y,ox:p.x,oy:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t,pt:p.pointerType,lp:p};
+  gesture={mode:'maybe',x:p.x,y:p.y,ox:p.x,oy:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t,pt:p.pointerType,lp:p,window:!!p.shift&&!cmd};
   if(p.pointerType==='touch'){
     clearTimeout(cv._lt);
     cv._lt=setTimeout(function(){
@@ -1869,17 +2101,17 @@ cv.addEventListener('pointerdown',function(e){
   if(e.target!==cv)return;
   try{cv.setPointerCapture(e.pointerId);}catch(_){}
   var p=pos(e);
-  PTR[e.pointerId]={id:e.pointerId,type:e.pointerType,button:e.button,x:p.x,y:p.y,cx:p.x,cy:p.y,t:Date.now(),moved:false};
+  PTR[e.pointerId]={id:e.pointerId,type:e.pointerType,button:e.button,x:p.x,y:p.y,cx:p.x,cy:p.y,t:Date.now(),moved:false,shift:e.shiftKey};
   ptrGestures();
   if(gesture&&gesture.mode==='maybe'){
-    GP=view.snapOn?snap(p):p;draw();   /* 与鼠标一致：按下即显示落点十字 */
+    var wp=worldPoint(p);GP=view.snapOn?snap(wp):wp;draw();   /* 与鼠标一致：按下即显示落点十字 */
   }
 },{passive:false});
 cv.addEventListener('pointermove',function(e){
   var p0=PTR[e.pointerId];
   var p=pos(e);
   if(p0){p0.x=p.x;p0.y=p.y;p0.cx=p.x;p0.cy=p.y;}
-  if(!gesture){if(e.pointerType==='mouse'){GP=view.snapOn?snap(p):p;draw();}else if(GP){GP=null;draw();}return;}
+  if(!gesture){if(e.pointerType==='mouse'){var wp0=worldPoint(p);GP=view.snapOn?snap(wp0):wp0;draw();}else if(GP){GP=null;draw();}return;}
   var g=gesture;
   if(g.mode==='pinch'){
     var ids=[];for(var k in PTR)if(PTR.hasOwnProperty(k))ids.push(+k);
@@ -1893,19 +2125,26 @@ cv.addEventListener('pointermove',function(e){
   }
   if(g.mode==='pan'||g.mode==='mpan'){
     if(Math.abs(p.x-g.x)>3||Math.abs(p.y-g.y)>3)g.moved=true;
-    try{view.cx=g.cx-(p.x-g.x)/view.k;view.cy=g.cy-(p.y-g.y)/view.k;}catch(err){gesture=null;return;}   /* 手往哪拖图往哪走 */
+    try{view.cx=g.cx-(p.x-g.x)/view.k;view.cy=g.cy+(p.y-g.y)/view.k;}catch(err){gesture=null;return;}   /* 手往哪拖图往哪走 */
     draw();return;
+  }
+  if(g.mode==='select'){
+    selWin={x0:g.x,y0:g.y,x1:p.x,y1:p.y};draw();return;
   }
   if(g.mode==='maybe'){
     var moved=Math.abs(p.x-g.x)>6||Math.abs(p.y-g.y)>6||Math.hypot(p.x-g.ox,p.y-g.oy)>6;
     if(moved){
       g.moved=true;clearTimeout(cv._lt);
+      if(e.pointerType==='mouse'&&g.window){
+        gesture={mode:'select',x:g.x,y:g.y,moved:true,downT:g.downT};
+        selWin={x0:g.x,y0:g.y,x1:p.x,y1:p.y};draw();return;
+      }
       /* 关键：触摸和鼠标在此统一切成 pan，后续位移按同一套公式累加，
          不再依赖 panMode 分支（那条分支会因 view.k 变化把位移量成倍缩放） */
       gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:true,downT:g.downT};
       if(e.pointerType!=='mouse'&&GP){GP=null;}
     }
-    if(e.pointerType==='mouse'&&(!cmd||cmd.n!=='PAN')){GP=view.snapOn?snap(p):p;draw();}
+    if(e.pointerType==='mouse'&&(!cmd||cmd.n!=='PAN')){var wp1=worldPoint(p);GP=view.snapOn?snap(wp1):wp1;draw();}
     else if(e.pointerType!=='mouse'&&GP){GP=null;draw();}
   }
 },{passive:false});
@@ -1923,22 +2162,27 @@ function endPtr(e,cancel){
     }else if(ids.length===0)gesture=null;
     return;
   }
+  if(g&&g.mode==='select'){
+    if(!cancel)selectWindow(g.x,g.y,p.x,p.y);else{selWin=null;draw();}
+    if(ids.length)actPid=PTR[ids[0]].id;else{actPid=null;gesture=null;}
+    return;
+  }
   if(g&&g.mode==='maybe'&&!g.moved&&!cancel){
     var now=Date.now(),dt=now-lastTap,dx=p.x-g.ox,dy=p.y-g.oy;
     if(dt<400&&Math.hypot(dx,dy)<12){
       /* 双击：选中点中最上层对象 */
       lastTap=0;
-      var hits=hitAll({x:g.ox,y:g.oy});
+      var hits=hitAll(worldPoint({x:g.ox,y:g.oy}));
       S.sel.length=0;
       if(hits.length)S.sel.push(hits[hits.length-1]);
       selWin=null;updTop();draw();return;
     }
     lastTap=now;
-    tap(snap({x:g.ox,y:g.oy}));return;
+    tap(snap(worldPoint({x:g.ox,y:g.oy})));return;
   }
   if(g&&(g.mode==='mpan'||g.mode==='pan')&&!g.moved&&!cancel){
-    if(g.mode==='mpan')tap(snap({x:g.ox!==undefined?g.ox:p.x,y:g.oy!==undefined?g.oy:p.y}));
-    else tap(snap(p));
+    if(g.mode==='mpan')tap(snap(worldPoint({x:g.ox!==undefined?g.ox:p.x,y:g.oy!==undefined?g.oy:p.y})));
+    else tap(snap(worldPoint(p)));
   }
   if(ids.length)actPid=PTR[ids[0]].id;else{actPid=null;gesture=null;}
 }
@@ -1949,7 +2193,7 @@ cv.addEventListener('wheel',function(e){
   e.preventDefault();
   var p=pos(e),f=e.deltaY<0?1.15:1/1.15,bk=view.k; /* p 已是画布坐标 */
   view.cx+=(p.x-vw()/2)*(1/bk-1/(view.k*f));
-  view.cy+=(p.y-vh()/2)*(1/bk-1/(view.k*f));
+  view.cy-=(p.y-vh()/2)*(1/bk-1/(view.k*f));
   view.k=Math.max(0.2,Math.min(view.k*f,600));
   draw();
 },{passive:false});
@@ -2057,7 +2301,7 @@ function runCmd(n){
     case 'HATCH':doHatch();break;
     case 'DIST':setCmd('DIST','测量距离','点第一点');break;
     case 'FIND':setCmd('FIND','求交点','点第一条线');break;
-    case 'SEL':toast('直接点图面即可选择，框选请按住拖动');finish();break;
+    case 'SEL':toast('直接点图面选择；按住 Shift 从左向右框选，右向左交叉选择');finish();break;
     case 'MOVE':setCmd('MOVE','移动','点基点');cmd.pts=[];break;
     case 'COPY':setCmd('COPY','复制','点基点');cmd.mode=view.cont?'CONT':'ONE';break;
     case 'ROTATE':setCmd('ROTATE','旋转','点旋转中心');break;
@@ -2073,12 +2317,18 @@ function runCmd(n){
     case 'XLINE':setCmd('XLINE','构造线','点第一点');break;
     case 'AREA':setCmd('AREA','面积','点第一个顶点');cmd.pts=[];break;
     case 'ARC2':setCmd('ARC2','圆弧(起心中)','点起点');cmd.pts=[];break;
-    case 'OFFSET':if(S.sel.length)runCmd('OFFSET');else{setSel([]);toast('请先选中要偏移的对象，再点偏移');}break;
-    case 'STRETCH':if(S.sel.length)setCmd('STRETCH','拉伸','点第一点（虚框内的端点被移动）');else toast('请先框选对象');break;
+    case 'OFFSET':
+      setCmd('OFFSET','偏移','输入偏移距离');cmd.srcId=S.sel[0].id;
+      askNum('偏移距离',fmt(CFG.grid),function(v){
+        var d=parseFloat(v);if(!isFinite(d)||d<=0){toast('偏移距离必须是大于 0 的有效数字');return;}
+        cmd.off=d;cmd.hint='在偏移侧点一下；可连续偏移，输入 END 退出';cmdline();
+      },{title2:'选中对象：'+S.sel[0].t+'；输入正距离'});
+      break;
+    case 'STRETCH':if(S.sel.length)setCmd('STRETCH','拉伸','点框选区域第一个角点');else toast('请先框选对象');break;
     case 'LENGTHEN':setCmd('LENGTHEN','改长度','点要改长度的线/弧');break;
     case 'BREAK':setCmd('BREAK','打断','点第一个打断点');cmd.b1=null;break;
     case 'JOIN':setCmd('JJ','合并','点第一条线');cmd.sel=[];break;
-    case 'CHPROP':showProp();break;
+    case 'CHPROP':editSelectedProps();break;
     case 'OFFSETPT':setCmd('OFFSETPT','偏移','在要偏移的一侧点一下');break;
     case 'STRETCH2':setCmd('STRETCH2','拉伸','点第二点');break;
     case 'MEASURE':setCmd('MEASURE','对象信息','点要测量的对象');break;
@@ -2171,6 +2421,9 @@ var CMD_ALIASES={
   EL:'ELLIPSE',ELLIPSE:'ELLIPSE',XL:'XLINE',XLINE:'XLINE',AREA:'AREA',
   ARC2:'ARC2',M:'MOVE',MOVE:'MOVE',CO:'COPY',COPY:'COPY',
   RO:'ROTATE',ROTATE:'ROTATE',S:'SCALE',SCALE:'SCALE',MI:'MIRROR',MIRROR:'MIRROR',
+  ARRAY:'ARRAY',AR:'ARRAY',OFFSET:'OFFSET',O:'OFFSET',STRETCH:'STRETCH',LEN:'LENGTHEN',LENGTHEN:'LENGTHEN',
+  BREAK:'BREAK',BR:'BREAK',JOIN:'JOIN',J:'JOIN',FILLET:'FILLET',F:'FILLET',CHAMFER:'CHAMFER',CHA:'CHAMFER',
+  EXTEND:'EXTEND',EX:'EXTEND',TRIM:'TRIM',TR:'TRIM',CHPROP:'CHPROP',
   DEL:'DEL',DELETE:'DEL',Z:'EXTENTS',ZOOM:'EXTENTS',EXTENTS:'EXTENTS',
   UNDO:'UNDO',REDO:'REDO',HELP:'HELP'
 };
@@ -2273,7 +2526,7 @@ function showHelp(){
    '3. 电脑端：滚轮缩放，右键拖动平移。\n\n'+
    '【绘图】直线、多段线、矩形、圆（圆心半径/两点/三点）、圆弧、文字、线性/对齐/半径标注、剖面填充。\n'+
    '【命令行】输入命令别名（如 L、C、REC），按 Enter；绘图时每次输入一个点后按 Enter。\n'+
-   '坐标支持 X,Y、相对坐标 @ΔX,ΔY、极坐标 @距离<角度；例如 LINE 后输入 0,0 再输入 @50<90。多段线用 C 闭合、END 完成、U 撤销一点。\n'+
+   '坐标系 Y 轴向上为正。坐标支持 X,Y、相对坐标 @ΔX,ΔY、极坐标 @距离<角度；例如 LINE 后输入 0,0 再输入 @50<90。多段线用 C 闭合、END 完成、U 撤销一点。\n'+
    '【修改】移动、复制、旋转、缩放、镜像、矩形阵列、圆角、倒角、延伸、修剪、删除。\n'+
    '【实用】测距离、求交点（自动打点）、定距分点。\n\n'+
    '【小技巧】\n· 开「正交」只能横平竖直；开「连续」可一笔接一笔画折线。\n'+
@@ -2296,7 +2549,7 @@ document.addEventListener('keydown',function(e){
 });
 
 /* ============ 启动 ============ */
-buildKB();renderLayers();load();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
+buildKB();renderLayers();load();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
 </script>
 </body>
 </html>
