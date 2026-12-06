@@ -128,10 +128,8 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
 :root{--toff:180px;--hoff:52px;}
 .hint{display:none;}
 body.mobile .hint{display:block;}
-/* 顶栏：窄屏单行滚动，不换行 */
-body.mobile #top{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
-  padding-bottom:3px;top:0;background:rgba(13,17,23,.96);}
-body.mobile #top::-webkit-scrollbar{display:none;}
+/* 顶栏：窄屏状态项自动换行，避免横向滚动隐藏快捷开关 */
+body.mobile #top{flex-wrap:wrap;overflow:visible;padding-bottom:4px;top:0;background:rgba(13,17,23,.96);}
 body.mobile #top>*{flex:none;}
 body.mobile .brand{height:29px;margin-right:0;padding-right:7px;}
 body.mobile .brand-text{display:none;}
@@ -176,7 +174,7 @@ body.narrow .view-tool{width:38px;height:38px;border-radius:11px;}
 #coord{display:none;position:absolute;left:8px;top:40px;z-index:5;background:rgba(10,14,19,.85);
   border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:11px;color:#7ee2a8;
   font-family:ui-monospace,Menlo,Consolas,monospace;pointer-events:none;white-space:nowrap;}
-body.mobile #coord{display:block;}
+body.mobile #coord{display:block;top:calc(var(--hoff) + 5px);}
 body.panning #cv{cursor:grabbing;}
 </style>
 </head>
@@ -302,7 +300,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="SETSNAP">捕捉容差</div>
     <div class="cbtn" data-c="SETHP">命中容差</div>
     <div class="sep"></div>
-    <div class="hint">设置只存在本机浏览器里，换手机要重设。标注设置里可调箭头大小、文字高度、标注层。</div>
+    <div class="hint">设置自动保存在本机浏览器。数值需在有效范围内；标注设置可调整箭头、文字、延伸线、偏移、小数位和标注图层。</div>
   </div>
 
   <div class="page" id="p-num">
@@ -459,6 +457,7 @@ function worldPoint(p){return {x:wx(p.x),y:wy(p.y)};}
 function wpt(e){var p=toCanvas(e),w=worldPoint(p);w.s=p;return w;}
 function r2(a){return Math.round(a*100)/100;}
 function fmt(v){var d=Math.pow(10,CFG.prec);return (Math.round(v*d)/d).toFixed(CFG.prec);}
+function fmtDim(v){var d=Math.pow(10,CFG.dim.dec);return (Math.round(v*d)/d).toFixed(CFG.dim.dec);}
 function fmtA(a){var d=Math.pow(10,CFG.dim.dec);return (Math.round(a*d)/d).toFixed(CFG.dim.dec)+'°';}
 
 /* ============ 几何 ============ */
@@ -786,7 +785,8 @@ function newObj(t,d){var o={id:ID++,t:t,layer:cur,color:CFG.color};
   for(var k in d)o[k]=d[k];return o;}
 function setCmd(n,txt,hint){
   cmd={n:n,pts:[],stage:0,txt:txt||'',hint:hint||''};
-  view.showSel=false;if(KEEPSEL.indexOf(n)<0)S.sel=[];GP=null;selWin=null;draw();cmdline();
+  if(KEEPSEL.indexOf(n)<0)S.sel=[];
+  view.showSel=S.sel.length>0;GP=null;selWin=null;draw();cmdline();
 }
 function finish(msg){cmd=null;GP=null;selWin=null;view.panMode=false;syncViewbar();draw();cmdline();if(msg)toast(msg);}
 function cmdline(){
@@ -805,8 +805,8 @@ function tap(p){
   var o=pick(p);
   if(o){var i=S.sel.indexOf(o);
     if(i>=0)S.sel.splice(i,1);else S.sel.push(o);}
-  else setSel([]);
-  draw();
+  else S.sel=[];
+  view.showSel=S.sel.length>0;draw();
 }
 function step(p){
   var n=cmd.n,a,p0,b,r;
@@ -1642,18 +1642,23 @@ function drawDim(o,selected){
   if(o.type==='RAD'){
     var rr=o.B.x; /* B 保存了圆心/拾取，简化：以 A 上点到圆心的距离 */
     ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(cx(o.A.x),cy(o.A.y));ctx.stroke();
-    var t='R'+fmt(dist(o.A,o.B));
+    var t='R'+fmtDim(dist(o.A,o.B));
     ctx.font=(CFG.dim.textH*view.k*.9)+'px sans-serif';ctx.textBaseline='middle';
     ctx.fillText(t,(lx+cx(o.A.x))/2,(ly+cy(o.A.y))/2-6);
     if(selected)drawDimGrips(o);
+    ctx.restore();
     return;
   }
   /* 尺寸线 */
   ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(lx,ly);ctx.lineTo(bx,by);ctx.stroke();
   /* 尺寸界线 */
   ctx.strokeStyle=col;ctx.beginPath();
-  ctx.moveTo(ax+(lx-ax)*.06,ay+(ly-ay)*.06);ctx.lineTo(ax+(lx-ax)*1.05,ay+(ly-ay)*1.05);
-  ctx.moveTo(bx+(lx-bx)*.06,by+(ly-by)*.06);ctx.lineTo(bx+(lx-bx)*1.05,by+(ly-by)*1.05);
+  var ex1=norm2({x:ax,y:ay},{x:lx,y:ly}),ex2=norm2({x:bx,y:by},{x:lx,y:ly});
+  var gap=3,extension=d.ext*view.k;
+  ctx.moveTo(ax+ex1.dx*gap,ay+ex1.dy*gap);
+  ctx.lineTo(lx+ex1.dx*extension,ly+ex1.dy*extension);
+  ctx.moveTo(bx+ex2.dx*gap,by+ex2.dy*gap);
+  ctx.lineTo(lx+ex2.dx*extension,ly+ex2.dy*extension);
   ctx.stroke();
   /* 箭头 */
   var u=norm2({x:ax,y:ay},{x:lx,y:ly}),v=norm2({x:bx,y:by},{x:lx,y:ly}),ah=d.arrow*view.k;
@@ -1663,8 +1668,8 @@ function drawDim(o,selected){
   ctx.moveTo(lx,ly);ctx.lineTo(lx-ah*v.dx+ah*.35*-v.dy,ly-ah*v.dy+ah*.35*v.dx);
   ctx.lineTo(lx-ah*v.dx-ah*.35*-v.dy,ly-ah*v.dy-ah*.35*v.dx);ctx.closePath();ctx.fill();
   /* 文字 */
-  var len=dist(A,B),txt=(o.type==='ALI'?fmt(len):/h/i.test('')?'':fmt(len))+CFG.unit;
-  if(o.type==='LIN'){txt=fmt(Math.abs(Math.abs(B.x-A.x)>Math.abs(B.y-A.y)?B.x-A.x:B.y-A.y))+CFG.unit;}
+  var len=dist(A,B),txt=fmtDim(len)+CFG.unit;
+  if(o.type==='LIN'){txt=fmtDim(Math.abs(Math.abs(B.x-A.x)>Math.abs(B.y-A.y)?B.x-A.x:B.y-A.y))+CFG.unit;}
   ctx.font=(d.textH*view.k*.95)+'px sans-serif';ctx.textBaseline='middle';
   var tw=ctx.measureText(txt).width;
   ctx.fillStyle='#0d1117';ctx.fillRect(lx-tw/2-3,ly-d.textH*view.k*.6,tw+6,d.textH*view.k*1.2);
@@ -1690,7 +1695,7 @@ function askNum(title,def,cb,o){o=o||{};
   document.getElementById('inT').textContent=title;
   var b=document.getElementById('inB');inOpt=o.extra||null;curKey=null;
   b.innerHTML=(o.title2?'<div class="hint">'+o.title2+'</div>':'')+
-    '<input class="inp" id="inV" inputmode="'+(o.text?'text':'none')+'" value="'+def+'">'+
+    '<input class="inp" id="inV" type="text" inputmode="'+(o.text?'text':'decimal')+'" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+def+'">'+
     (o.extra?'<div style="margin-top:6px" class="opts" id="exOpts"></div>':'');
   mIn.classList.add('on');inCb=cb;
   var v=document.getElementById('inV');v.focus();v.setSelectionRange(v.value.length,v.value.length);
@@ -1705,11 +1710,11 @@ function askNA(title,fields,cb){
   b.innerHTML='<div class="hint">逐项输入，最后按确定</div>';
   fields.forEach(function(f,i){var d=document.createElement('div');d.style.margin='4px 0';
     d.innerHTML='<div style="font-size:11px;color:#8b98a7">'+f.k+'</div>'+
-      '<input class="inp" inputmode="none" data-i="'+i+'" value="'+f.d+'">';b.appendChild(d);});
+      '<input class="inp" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" data-i="'+i+'" value="'+f.d+'">';b.appendChild(d);});
   mIn.classList.add('on');inVals=[];
   var first=b.querySelector('input');if(first)first.focus();
   inCb=function(){var vs=[],ins=b.querySelectorAll('input');
-    for(var i=0;i<ins.length;i++)vs.push(ins[i].value);cb(vs);};
+    for(var i=0;i<ins.length;i++)vs.push(ins[i].value);return cb(vs);};
 }
 function alertMsg(t,m){
   document.getElementById('inT').textContent=t;
@@ -1719,7 +1724,8 @@ function alertMsg(t,m){
 }
 document.getElementById('mIn').addEventListener('click',function(e){
   var a=e.target.getAttribute('data-a');if(!a)return;
-  if(a==='ok'&&inCb){var v=document.getElementById('inV');if(v)inCb(v.value);else inCb();}
+  if(a==='ok'&&inCb){var v=document.getElementById('inV');
+    if((v?inCb(v.value):inCb())===false)return;}
   mIn.classList.remove('on');
   document.getElementById('mIn').querySelector('[data-a="ok"]').style.display='';
 });
@@ -1827,8 +1833,9 @@ function renderLayers(){
 function newLayer(){
   document.getElementById('inT').textContent='新建图层';
   document.getElementById('inB').innerHTML='<div class="hint">图层名（数字字母，不要空格）</div>'+
-    '<input class="inp" id="inV" inputmode="none" value="图层'+(LAYERS.length)+'">';
+    '<input class="inp" id="inV" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="图层'+(LAYERS.length)+'">';
   mIn.classList.add('on');
+  var input=document.getElementById('inV');input.focus();input.setSelectionRange(input.value.length,input.value.length);
   inCb=function(v){v=(v||'').trim()||('图层'+LAYERS.length);
     if(layerOf(v).n!=='0'){toast('图层名已存在');return;}
     LAYERS.push({n:v,c:'#8b98a7',lt:'solid',h:false,l:false});cur=v;renderLayers();draw();};
@@ -1914,7 +1921,11 @@ function save(){try{
 function load(){
   try{var s=localStorage.getItem(LS);if(!s)return seed();
     var d=JSON.parse(s);
-    if(d.cfg)for(var k in d.cfg)CFG[k]=d.cfg[k];
+    if(d.cfg)for(var k in d.cfg){
+      if((k==='dim'||k==='tol')&&d.cfg[k]&&typeof d.cfg[k]==='object'){
+        for(var sk in d.cfg[k])CFG[k][sk]=d.cfg[k][sk];
+      }else CFG[k]=d.cfg[k];
+    }
     if(d.layers&&d.layers.length)LAYERS=d.layers;
     S.objs=d.objs||[];ID=1;var migrated=false;
     S.objs.forEach(function(o){
@@ -2166,8 +2177,8 @@ function endPtr(e,cancel){
       /* 双击：选中点中最上层对象 */
       lastTap=0;
       var hits=hitAll(worldPoint({x:g.ox,y:g.oy}));
-      S.sel.length=0;
-      if(hits.length)S.sel.push(hits[hits.length-1]);
+      S.sel=hits.length?[hits[hits.length-1]]:[];
+      view.showSel=S.sel.length>0;
       selWin=null;updTop();draw();return;
     }
     lastTap=now;
@@ -2379,17 +2390,17 @@ function runCmd(n){
     case 'LAYERS':toggleLayers();break;
     case 'PROP':showProp();break;
     case 'HELP':showHelp();break;
-    case 'SETUNIT':askOpt('图形单位',[['毫米 mm','mm'],['厘米 cm','cm'],['米 m','m'],['英寸 in','in']],function(v){CFG.unit=v;save();toast('单位已设为 '+v);});break;
-    case 'SETPREC':askOpt('小数位数',[['0 位','0'],['1 位','1'],['2 位','2'],['3 位','3'],['4 位','4']],function(v){CFG.prec=parseInt(v);save();toast('已设置');});break;
-    case 'SETGRID':askNum('栅格间距',CFG.grid,function(v){CFG.grid=parseFloat(v)||10;save();draw();toast('栅格间距 '+CFG.grid);});break;
-    case 'SETTEXT':askNum('文字高度',CFG.textH,function(v){CFG.textH=parseFloat(v)||3;save();updTop();toast('字高 '+CFG.textH);});break;
-    case 'SETFONT':askOpt('界面字号',[['小','12'],['中','14'],['大','16'],['特大','18']],function(v){CFG.fs=parseInt(v);
-      document.documentElement.style.setProperty('--fs',CFG.fs+'px');save();});break;
+    case 'SETUNIT':askOpt('图形单位',[['毫米 mm','mm'],['厘米 cm','cm'],['米 m','m'],['英寸 in','in']],function(v){CFG.unit=v;save();draw();toast('单位已设置为 '+v);});break;
+    case 'SETPREC':askOpt('小数位数',[['0 位','0'],['1 位','1'],['2 位','2'],['3 位','3'],['4 位','4']],function(v){CFG.prec=parseInt(v,10);save();draw();toast('小数位数已设置为 '+CFG.prec);});break;
+    case 'SETGRID':setNumericSetting('栅格间距',CFG.grid,0.001,1000000,'大于等于 0.001',function(v){CFG.grid=v;draw();return '栅格间距已设置为 '+fmt(v);});break;
+    case 'SETTEXT':setNumericSetting('文字高度',CFG.textH,0.1,10000,'0.1 至 10000',function(v){CFG.textH=v;updTop();return '文字高度已设置为 '+fmt(v);});break;
+    case 'SETFONT':askOpt('界面字号',[['小','12'],['中','14'],['大','16'],['特大','18']],function(v){CFG.fs=parseInt(v,10);
+      applyFontSize();save();toast('界面字号已设置');});break;
     case 'SETCOLOR':pickColor(function(c){CFG.color=c;updTop();save();});break;
     case 'SETDIM':setDim();break;
-    case 'SETANG':askNum('角度基准（0 方向）',CFG.angBase,function(v){CFG.angBase=parseFloat(v)||0;draw();toast('已设置');},{title2:'例如输 90 表示正上方为 0°'});break;
-    case 'SETSNAP':askNum('捕捉容差(像素)',CFG.tol.snap,function(v){CFG.tol.snap=parseFloat(v)||8;save();});break;
-    case 'SETHP':askNum('拾取容差(像素)',CFG.tol.hit,function(v){CFG.tol.hit=parseFloat(v)||12;save();});break;
+    case 'SETANG':setNumericSetting('角度基准（0 方向）',CFG.angBase,-360000,360000,'-360000 至 360000 度',function(v){CFG.angBase=((v%360)+360)%360;draw();return '角度基准已设置为 '+fmtA(CFG.angBase);},{title2:'例如 90 表示正上方为 0°；角度会归一到 0–360°'});break;
+    case 'SETSNAP':setNumericSetting('捕捉容差（像素）',CFG.tol.snap,1,100,'1 至 100 像素',function(v){CFG.tol.snap=v;draw();return '捕捉容差已设置为 '+fmt(v)+' 像素';});break;
+    case 'SETHP':setNumericSetting('拾取容差（像素）',CFG.tol.hit,1,100,'1 至 100 像素',function(v){CFG.tol.hit=v;draw();return '拾取容差已设置为 '+fmt(v)+' 像素';});break;
     case 'KB':kbShow();break;
     case 'CMDLINE':document.getElementById('cmdInput').focus();toast('输入命令或坐标后按 Enter');break;
     case 'SAVE':saveDoc();break;
@@ -2424,11 +2435,70 @@ function doHatch(){
   });
 }
 function setDim(){
-  askNA('标注设置',[
-    {k:'箭头大小',d:CFG.dim.arrow},{k:'标注文字高度',d:CFG.dim.textH},
-    {k:'尺寸线偏移',d:CFG.dim.off},{k:'小数位数',d:CFG.dim.dec}
-  ],function(v){CFG.dim.arrow=parseFloat(v[0])||2.2;CFG.dim.textH=parseFloat(v[1])||2.6;
-    CFG.dim.off=parseFloat(v[2])||3;CFG.dim.dec=parseInt(v[3])||0;save();draw();toast('标注设置已保存');});
+  document.getElementById('inT').textContent='标注设置';
+  var body=document.getElementById('inB');body.innerHTML='<div class="hint">延伸线长度为尺寸线外侧长度；偏移量用于新建标注。</div>';
+  var fields=[
+    {key:'arrow',label:'箭头大小',value:CFG.dim.arrow,min:0.1,max:100},
+    {key:'textH',label:'标注文字高度',value:CFG.dim.textH,min:0.1,max:1000},
+    {key:'ext',label:'延伸线长度',value:CFG.dim.ext,min:0,max:1000},
+    {key:'off',label:'尺寸线偏移',value:CFG.dim.off,min:0.1,max:10000}
+  ];
+  fields.forEach(function(field){
+    var row=document.createElement('label');row.style.display='block';row.style.margin='6px 0';
+    var title=document.createElement('div');title.style.cssText='font-size:11px;color:#8b98a7';title.textContent=field.label;
+    var input=document.createElement('input');input.className='inp';input.type='text';input.inputMode='decimal';
+    input.autocomplete='off';input.value=field.value;input.setAttribute('data-setting',field.key);
+    row.appendChild(title);row.appendChild(input);body.appendChild(row);
+  });
+  var precisionRow=document.createElement('label');precisionRow.style.display='block';precisionRow.style.margin='6px 0';
+  precisionRow.innerHTML='<div style="font-size:11px;color:#8b98a7">标注小数位（0–6）</div>';
+  var precision=document.createElement('input');precision.className='inp';precision.type='text';precision.inputMode='numeric';
+  precision.value=CFG.dim.dec;precision.setAttribute('data-setting','dec');
+  precisionRow.appendChild(precision);body.appendChild(precisionRow);
+  var layerRow=document.createElement('label');layerRow.style.display='block';layerRow.style.margin='6px 0';
+  var layerTitle=document.createElement('div');layerTitle.style.cssText='font-size:11px;color:#8b98a7';layerTitle.textContent='新建标注图层';
+  var layerSelect=document.createElement('select');layerSelect.className='inp';layerSelect.setAttribute('data-setting','layer');
+  LAYERS.forEach(function(layer){
+    var option=document.createElement('option');option.value=layer.n;option.textContent=layer.n;
+    option.selected=layer.n===CFG.dim.layer;layerSelect.appendChild(option);
+  });
+  layerRow.appendChild(layerTitle);layerRow.appendChild(layerSelect);body.appendChild(layerRow);
+  if(!layerSelect.value&&LAYERS.length)layerSelect.value=LAYERS[0].n;
+  mIn.classList.add('on');
+  body.querySelector('input').focus();
+  inCb=function(){
+    var updates={},i,field,input,value;
+    for(i=0;i<fields.length;i++){
+      field=fields[i];input=body.querySelector('[data-setting="'+field.key+'"]');
+      value=input.value.trim()===''?NaN:Number(input.value);
+      if(!isFinite(value)||value<field.min||value>field.max){
+        toast(field.label+'须为 '+(field.min===0?'0 至 ':'大于等于 '+field.min+' 至 ')+field.max+' 的有效数字');input.focus();return false;
+      }
+      updates[field.key]=value;
+    }
+    input=body.querySelector('[data-setting="dec"]');value=input.value.trim()===''?NaN:Number(input.value);
+    if(!isFinite(value)||Math.floor(value)!==value||value<0||value>6){
+      toast('标注小数位须为 0 至 6 的整数');input.focus();return false;
+    }
+    updates.dec=value;updates.layer=layerSelect.value;
+    if(!updates.layer){toast('请先创建一个图层');return false;}
+    for(var key in updates)CFG.dim[key]=updates[key];
+    save();draw();toast('标注设置已保存');
+  };
+}
+function setNumericSetting(title,current,min,max,range,apply,options){
+  options=options||{};
+  askNum(title,current,function(raw){
+    var value=raw.trim()===''?NaN:Number(raw);
+    if(!isFinite(value)||value<min||value>max){
+      toast(title+'须为 '+range+' 的有效数字');return false;
+    }
+    var message=apply(value);
+    save();draw();if(message)toast(message);
+  },options);
+}
+function applyFontSize(){
+  document.documentElement.style.setProperty('--fs',CFG.fs+'px');
 }
 function saveDoc(){
   askNum('图纸名称','图纸'+S.objs.length+'对象',function(n){
@@ -2581,7 +2651,7 @@ document.addEventListener('keydown',function(e){
 });
 
 /* ============ 启动 ============ */
-buildKB();renderLayers();load();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
+buildKB();renderLayers();load();applyFontSize();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
 </script>
 </body>
 </html>
