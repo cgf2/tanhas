@@ -233,9 +233,8 @@ body.panning #cv{cursor:grabbing;}
   <div id="tabs">
     <div class="tab on" data-p="draw">绘图</div>
     <div class="tab" data-p="edit">修改</div>
-    <div class="tab" data-p="view">视图</div>
+    <div class="tab" data-p="view">标注</div>
     <div class="tab" data-p="set">设置</div>
-    <div class="tab" data-p="num">数字</div>
     <div class="tab" data-p="file">文件</div>
   </div>
 
@@ -246,15 +245,11 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="CIRCLE2P">两点定圆</div>
     <div class="cbtn" data-c="CIRCLE3P">三点定圆</div>
     <div class="cbtn" data-c="ARC">三点圆弧</div>
-    <div class="cbtn" data-c="TEXT">文字</div>
-    <div class="cbtn" data-c="DIM">线性标注</div>
-    <div class="cbtn" data-c="DIMALI">对齐标注</div>
-    <div class="cbtn" data-c="DIMRAD">半径标注</div>
     <div class="cbtn" data-c="POINT">点/分点</div>
     <div class="cbtn" data-c="HATCH">剖面填充</div>
     <div class="cbtn" data-c="DIST">测距离</div>
     <div class="cbtn" data-c="FIND">找交点</div>
-    <div class="hint">点两点出图。开「连续」可接着上一点接着画；正交时只能横平竖直。</div>
+    <div class="hint">点两点出图。文字和尺寸标注请到“标注”分类；开「连续」可接着上一点画，正交时只能横平竖直。</div>
   </div>
 
   <div class="page" id="p-edit">
@@ -274,19 +269,21 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="FILLET">圆角</div>
     <div class="cbtn" data-c="CHAMFER">倒角</div>
     <div class="cbtn" data-c="EXTEND">延伸</div>
-    <div class="cbtn" data-c="TRIM">修剪</div>
-    <div class="cbtn" data-c="CHPROP">修改属性</div>
+    <div class="cbtn" data-c="TRIM">剪切</div>
     <div class="cbtn w" data-c="DEL">删除</div>
     <div class="cbtn w" data-c="CLEAR">清空</div>
-    <div class="hint">进入「选择」后可点选或拖动框选，左向右为完整包含、右向左为交叉选择。选中对象后使用变换、偏移、拉伸、属性等功能；按 Esc 退出选择/取消命令。</div>
+    <div class="hint">选择对象后可拖动线段或开放多段线的端点进行拉伸；也可启动「拉伸」命令后拖端点。剪切时直接点交点之间要移除的部分。</div>
   </div>
 
   <div class="page" id="p-view">
-    <div class="cbtn" data-c="UCS">重置原点</div>
-    <div class="sep"></div>
+    <div class="cbtn" data-c="TEXT">文字</div>
+    <div class="cbtn" data-c="DIM">线性标注</div>
+    <div class="cbtn" data-c="DIMALI">对齐标注</div>
+    <div class="cbtn" data-c="DIMRAD">半径标注</div>
     <div class="cbtn" data-c="PROP">属性</div>
-    <div class="cbtn" data-c="HELP">帮助</div>
-    <div class="hint">鼠标滚轮缩放，右键拖动平移；触屏单指长按拖动平移，双指缩放。</div>
+    <div class="cbtn" data-c="CHPROP">修改属性</div>
+    <div class="cbtn" data-c="SETDIM">标注设置</div>
+    <div class="hint">文字、尺寸标注与对象属性集中在此。尺寸箭头、文字高度、延伸线与精度等可在“标注设置”中调整。</div>
   </div>
 
   <div class="page" id="p-set">
@@ -296,19 +293,14 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="SETTEXT">文字高度</div>
     <div class="cbtn" data-c="SETFONT">字号</div>
     <div class="cbtn" data-c="SETCOLOR">当前颜色</div>
-    <div class="cbtn" data-c="SETDIM">标注设置</div>
     <div class="cbtn" data-c="SETANG">角度基准</div>
     <div class="cbtn" data-c="SETSNAP">捕捉容差</div>
     <div class="cbtn" data-c="SETHP">命中容差</div>
-    <div class="sep"></div>
-    <div class="hint">设置自动保存在本机浏览器。数值需在有效范围内；标注设置可调整箭头、文字、延伸线、偏移、小数位和标注图层。</div>
-  </div>
-
-  <div class="page" id="p-num">
-    <div class="hint" style="color:#7ee2a8">坐标系 Y 轴向上为正。命令栏支持坐标 X,Y、相对坐标 @ΔX,ΔY 和极坐标 @距离&lt;角度；每次回车提交一个点。</div>
+    <div class="cbtn" data-c="UCS">重置原点</div>
     <div class="cbtn" data-c="KB">呼出键盘</div>
-    <div class="cbtn" data-c="CMDLINE">命令行输入</div>
-    <div class="hint">不用系统输入法：文字输入走按钮键盘，只支持数字、小数点、正负号和常用符号。</div>
+    <div class="cbtn" data-c="HELP">帮助</div>
+    <div class="sep"></div>
+    <div class="hint">设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机可用“呼出键盘”输入。</div>
   </div>
 
   <div class="page" id="p-file">
@@ -1078,30 +1070,28 @@ function step(p){
       push();finish('环形阵列完成，共 '+count+' 份（'+items+' 个源对象）');
     });
   }
-  else if(n==='EXTEND'||n==='TRIM'||n==='EXTEND2'||n==='TRIM2'){
-    if((n==='EXTEND'||n==='TRIM')&&!cmd.bound){
+  else if(n==='TRIM'){
+    var trimTarget=pickAny(p,['LINE','CIRCLE','ARC']);
+    if(!trimTarget){toast('请点在线段、圆或圆弧上要剪切的部分');return;}
+    if(trimAtPoint(trimTarget,p)){push();toast('已剪切所选部分');draw();}
+    else toast('该部分没有位于交点之间，无法剪切');
+    cmdline();
+  }
+  else if(n==='EXTEND'||n==='EXTEND2'){
+    if(n==='EXTEND'&&!cmd.bound){
       var b0=pickAny(p);
       if(!b0){toast('请点在边界对象上');return;}
-      cmd.bound=b0;cmd.mode=(n==='EXTEND')?'E':'T';
-      setCmd(n,n==='EXTEND'?'延伸':'修剪','点要修改的对象（可连续点，「结束」退出）');
-      cmd.bound=b0;cmd.mode=(n==='EXTEND')?'E':'T';
+      cmd.bound=b0;cmd.mode='E';
+      setCmd(n,'延伸','点要延伸的对象（可连续点，「结束」退出）');
+      cmd.bound=b0;cmd.mode='E';
       toast('边界已选，点目标');cmdline();return;
     }
-    if(!cmd.bound){toast('请先执行 延伸/修剪 选边界');return finish();}
-    var to2=pickAny(p,['LINE','CIRCLE','ARC']);
-    if(!to2||to2===cmd.bound){toast('请点在要修改的线/弧上');return;}
-    var did=false;
-    if(cmd.mode==='T'&&(to2.t==='CIRCLE'||to2.t==='ARC')){
-      var tr=trimCircle(to2,cmd.bound,p);
-      if(tr){
-        var idx=S.objs.indexOf(to2);if(idx>=0)S.objs.splice(idx,1);
-        tr.forEach(function(o,i){o.id=i===0?to2.id:ID++;S.objs.push(o);});did=true;
-      }
-    } else {
-      did=(cmd.mode==='E')?extendOne(to2,cmd.bound,p):doTrim(to2,cmd.bound,p);
-    }
-    if(did){push();toast(cmd.mode==='E'?'已延长':'已修剪一处');draw();}
-    else toast('这里没有可'+(cmd.mode==='E'?'延长':'修剪')+'的交点');
+    if(!cmd.bound){toast('请先执行延伸并选择边界');return finish();}
+    var to2=pickAny(p,['LINE']);
+    if(!to2||to2===cmd.bound){toast('请点在要延伸的线段上');return;}
+    var did=extendOne(to2,cmd.bound,p);
+    if(did){push();toast('已延长');draw();}
+    else toast('这里没有可延长的交点');
     cmdline();
   }
   else if(n==='OFFSET'){
@@ -1283,7 +1273,7 @@ function step(p){
           var ok=doFillet(L1,L2,r);
           if(ok){push();finish('圆角已生成 R='+fmt(r));}
           else{toast('圆角失败：请选择相交的直线，且半径须适合线段长度');cmd.sel=[];draw();finish();}
-        },{title2:'输入 0 可仅修剪/延伸至交点；正数为圆角半径'});
+        },{title2:'输入 0 可仅剪切/延伸至交点；正数为圆角半径'});
       } else askNA('倒角距离',[{k:'第一距离',d:fmt(CFG.grid)},{k:'第二距离',d:fmt(CFG.grid)}],function(v){
         var d1=parseFloat(v[0]),d2=parseFloat(v[1]);
         if(!isFinite(d1)||!isFinite(d2)||d1<0||d2<0){toast('倒角距离必须是非负有效数字');return;}
@@ -1438,6 +1428,121 @@ function doTrim(t,bound,p){
   hits.sort(function(x,y){return dist(x,p)-dist(y,p);});
   if(dist(p,a)<=dist(p,b))t.pts[0]=hits[0];else t.pts[1]=hits[0];
   draw();return true;
+}
+function angleParam(o,p){
+  var a=(Math.atan2(p.y-o.c.y,p.x-o.c.x)*180/Math.PI-CFG.angBase)%360;
+  if(a<0)a+=360;
+  var extent=Math.abs(o.sweep||360),delta=o.t==='ARC'&&o.sweep<0?o.start-a:a-o.start;
+  delta=(delta%360+360)%360;
+  return delta/extent;
+}
+function uniqueParams(values){
+  values.sort(function(a,b){return a-b;});
+  return values.filter(function(v,i){return !i||Math.abs(v-values[i-1])>1e-7;});
+}
+function clickedInterval(bounds,value){
+  for(var i=0;i<bounds.length-1;i++){
+    if(value>bounds[i]+1e-8&&value<bounds[i+1]-1e-8)return i;
+  }
+  var best=-1,distance=1e9;
+  for(var j=0;j<bounds.length-1;j++){
+    var d=Math.abs(value-(bounds[j]+bounds[j+1])/2);
+    if(d<distance){distance=d;best=j;}
+  }
+  return best;
+}
+function trimLineAtPoint(target,p){
+  var a=target.pts[0],b=target.pts[1],length2=Math.pow(b.x-a.x,2)+Math.pow(b.y-a.y,2);
+  if(length2<1e-12)return false;
+  var clicked=dotU(a,b,p),projected={x:a.x+(b.x-a.x)*clicked,y:a.y+(b.y-a.y)*clicked};
+  if(clicked<0||clicked>1||dist(projected,p)>CFG.tol.hit/view.k)return false;
+  var hits=[];
+  S.objs.forEach(function(other){
+    if(other===target||layerOf(other.layer).h)return;
+    if(other.t==='LINE'||other.t==='PLINE'||other.t==='XLINE'){
+      boundarySegments(other).forEach(function(edge){
+        var q=lineInt(a,b,edge[0],edge[1]);if(!q)return;
+        var t=dotU(a,b,q),u=dotU(edge[0],edge[1],q);
+        if(t>1e-8&&t<1-1e-8&&(other.t==='XLINE'||(u>=-1e-8&&u<=1+1e-8)))hits.push(t);
+      });
+    }else if(other.t==='CIRCLE'||other.t==='ARC'){
+      circleLineInt(other.c,other.r,a,b).forEach(function(q){
+        var t=dotU(a,b,q);
+        if(t>1e-8&&t<1-1e-8&&(other.t!=='ARC'||ptOnArc(other,q)))hits.push(t);
+      });
+    }
+  });
+  var cuts=uniqueParams(hits);
+  if(!cuts.length)return false;
+  var bounds=[0].concat(cuts,[1]),remove=clickedInterval(bounds,clicked),pieces=[];
+  for(var i=0;i<bounds.length-1;i++)if(i!==remove){
+    var piece=cloneObj([target])[0];
+    piece.pts=[lerp(a,b,bounds[i]),lerp(a,b,bounds[i+1])];pieces.push(piece);
+  }
+  if(!pieces.length)return false;
+  var at=S.objs.indexOf(target);
+  pieces.forEach(function(o,i){o.id=i===0?target.id:ID++;});
+  S.objs.splice.apply(S.objs,[at,1].concat(pieces));
+  return true;
+}
+function trimCurveAtPoint(target,p){
+  var angles=[];
+  S.objs.forEach(function(other){
+    if(other===target||layerOf(other.layer).h)return;
+    if(other.t==='LINE'||other.t==='PLINE'||other.t==='XLINE'){
+      boundarySegments(other).forEach(function(edge){
+        circleLineInt(target.c,target.r,edge[0],edge[1]).forEach(function(q){
+          var u=dotU(edge[0],edge[1],q);
+          if((other.t==='XLINE'||(u>=-1e-8&&u<=1+1e-8))&&
+            (target.t!=='ARC'||ptOnArc(target,q)))angles.push(angleParam({t:'CIRCLE',c:target.c,start:0,sweep:360},q)*360);
+        });
+      });
+    }else if(other.t==='CIRCLE'||other.t==='ARC'){
+      circleCircleInt(target.c,target.r,other.c,other.r).forEach(function(q){
+        if((target.t!=='ARC'||ptOnArc(target,q))&&(other.t!=='ARC'||ptOnArc(other,q)))
+          angles.push(angleParam({t:'CIRCLE',c:target.c,start:0,sweep:360},q)*360);
+      });
+    }
+  });
+  angles=uniqueParams(angles);
+  if(target.t==='CIRCLE'){
+    if(angles.length<2)return false;
+    var angle=angleParam({t:'CIRCLE',c:target.c,start:0,sweep:360},p)*360,remove=-1;
+    for(var i=0;i<angles.length;i++){
+      var start=angles[i],end=i===angles.length-1?angles[0]+360:angles[i+1],test=angle;
+      while(test<start)test+=360;
+      if(test>start+1e-7&&test<end-1e-7){remove=i;break;}
+    }
+    if(remove<0)return false;
+    var endAngle=remove===angles.length-1?angles[0]+360:angles[remove+1];
+    var result=cloneObj([target])[0];result.t='ARC';result.start=endAngle%360;
+    result.sweep=360-(endAngle-angles[remove]);
+    result.id=target.id;S.objs[S.objs.indexOf(target)]=result;return true;
+  }
+  var extent=Math.abs(target.sweep),sign=target.sweep<0?-1:1,params=[0,1];
+  angles.forEach(function(angleValue){
+    var delta=sign>0?angleValue-target.start:target.start-angleValue;
+    delta=(delta%360+360)%360;var t=delta/extent;
+    if(t>1e-8&&t<1-1e-8)params.push(t);
+  });
+  params=uniqueParams(params);
+  if(params.length<3)return false;
+  var clicked=angleParam(target,p),removeArc=clickedInterval(params,clicked);
+  if(removeArc<0)return false;
+  var pieces=[];
+  for(var j=0;j<params.length-1;j++)if(j!==removeArc){
+    var piece=cloneObj([target])[0];
+    piece.start=target.start+sign*extent*params[j];
+    piece.sweep=sign*extent*(params[j+1]-params[j]);pieces.push(piece);
+  }
+  if(!pieces.length)return false;
+  var index=S.objs.indexOf(target);
+  pieces.forEach(function(o,i){o.id=i===0?target.id:ID++;});
+  S.objs.splice.apply(S.objs,[index,1].concat(pieces));
+  return true;
+}
+function trimAtPoint(target,p){
+  return target.t==='LINE'?trimLineAtPoint(target,p):trimCurveAtPoint(target,p);
 }
 function doFillet(L1,L2,R){
   if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(R)||R<0)return false;
@@ -2134,6 +2239,50 @@ function clampK(k){return Math.max(0.2,Math.min(k,600));}
 function zAt(k,fx,fy){k=clampK(k);var c=toCanvas({clientX:fx,clientY:fy});return {k:k,cx:view.cx+(c.x-vw()/2)*(1/view.k-1/k),cy:view.cy-(c.y-vh()/2)*(1/view.k-1/k)};}
 function zoomTo(f,fx,fy){var nk=clampK(view.k*f);var c=toCanvas({clientX:fx,clientY:fy});view.cx+=(c.x-vw()/2)*(1/view.k-1/nk);view.cy-=(c.y-vh()/2)*(1/view.k-1/nk);view.k=nk;draw();}
 function hitAll(p){var o=pick(p);return o?[o]:[];}
+function stretchGrips(o){
+  if(o.t==='LINE'&&o.pts&&o.pts.length===2)return [
+    {kind:'point',index:0,p:o.pts[0]},{kind:'point',index:1,p:o.pts[1]}
+  ];
+  if(o.t==='PLINE'&&o.pts&&o.pts.length>=2&&!o.close)return [
+    {kind:'point',index:0,p:o.pts[0]},
+    {kind:'point',index:o.pts.length-1,p:o.pts[o.pts.length-1]}
+  ];
+  if(o.t==='ARC'&&Math.abs(o.sweep)<360)return [
+    {kind:'arcStart',p:polar(o.c,o.r,o.start)},
+    {kind:'arcEnd',p:polar(o.c,o.r,o.start+o.sweep)}
+  ];
+  return [];
+}
+function gripAt(p){
+  var best=null,bd=14;
+  S.sel.forEach(function(o){
+    if(!o||layerOf(o.layer).h)return;
+    stretchGrips(o).forEach(function(grip){
+      var d=dist(p,{x:cx(grip.p.x),y:cy(grip.p.y)});
+      if(d<bd){bd=d;best={obj:o,grip:grip};}
+    });
+  });
+  return best;
+}
+function angle360(a){return ((a%360)+360)%360;}
+function moveGrip(g,p){
+  var o=g.obj,source=g.original,grip=g.grip;
+  if(grip.kind==='point'){
+    o.pts=clone(source.pts);o.pts[grip.index]={x:p.x,y:p.y};
+  }else{
+    o.c=clone(source.c);o.r=source.r;
+    var angle=ang(o.c,p),end=source.start+source.sweep;
+    if(grip.kind==='arcStart'){
+      var sweep=source.sweep<0?-angle360(angle-end):angle360(end-angle);
+      if(Math.abs(sweep)<1e-6)sweep=source.sweep<0?-360:360;
+      o.start=angle;o.sweep=sweep;
+    }else{
+      var delta=source.sweep<0?-angle360(source.start-angle):angle360(angle-source.start);
+      if(Math.abs(delta)<1e-6)delta=source.sweep<0?-360:360;
+      o.start=source.start;o.sweep=delta;
+    }
+  }
+}
 function ptrGestures(){
   var ids=[];for(var k in PTR)if(PTR.hasOwnProperty(k))ids.push(+k);
   if(ids.length>=2){
@@ -2156,6 +2305,14 @@ cv.addEventListener('pointerdown',function(e){
   try{cv.setPointerCapture(e.pointerId);}catch(_){}
   var p=pos(e);
   PTR[e.pointerId]={id:e.pointerId,type:e.pointerType,button:e.button,x:p.x,y:p.y,cx:p.x,cy:p.y,t:Date.now(),moved:false,shift:e.shiftKey};
+  if(e.button===0&&!view.panMode&&(!cmd||cmd.n==='STRETCH')&&!(cmd&&cmd.n==='SEL')){
+    var hit=gripAt(p);
+    if(hit){
+      gesture={mode:'grip',obj:hit.obj,grip:hit.grip,original:clone(hit.obj),
+        x:p.x,y:p.y,moved:false,downT:Date.now()};
+      return;
+    }
+  }
   ptrGestures();
   if(gesture&&gesture.mode==='maybe'){
     var wp=worldPoint(p);GP=view.snapOn?snap(wp):wp;draw();   /* 与鼠标一致：按下即显示落点十字 */
@@ -2181,6 +2338,11 @@ cv.addEventListener('pointermove',function(e){
     if(Math.abs(p.x-g.x)>3||Math.abs(p.y-g.y)>3)g.moved=true;
     view.cx=g.cx-(p.x-g.x)/view.k;view.cy=g.cy+(p.y-g.y)/view.k;
     draw();return;
+  }
+  if(g.mode==='grip'){
+    if(Math.abs(p.x-g.x)>2||Math.abs(p.y-g.y)>2)g.moved=true;
+    if(g.moved){var wp=worldPoint(p);moveGrip(g,view.snapOn?snap(wp):wp);GP=null;draw();}
+    return;
   }
   if(g.mode==='select'){
     selWin={x0:g.x,y0:g.y,x1:p.x,y1:p.y};draw();return;
@@ -2215,6 +2377,21 @@ function endPtr(e,cancel){
         {mode:'pan',x:PTR[ids[0]].cx,y:PTR[ids[0]].cy,cx:view.cx,cy:view.cy,moved:false,downT:PTR[ids[0]].t}:
         {mode:'blocked',moved:true,downT:PTR[ids[0]].t};
     }else if(ids.length===0)gesture=null;
+    return;
+  }
+  if(g&&g.mode==='grip'){
+    if(cancel){
+      Object.keys(g.obj).forEach(function(k){delete g.obj[k];});
+      Object.assign(g.obj,g.original);draw();
+    }else if(g.moved){
+      if(JSON.stringify(g.original)!==JSON.stringify(g.obj)){
+        push();toast('端点拉伸完成');draw();
+        if(cmd&&cmd.n==='STRETCH')finish('端点拉伸完成');
+      }else if(cmd&&cmd.n==='STRETCH')cmdline();
+    }else if(cmd&&cmd.n==='STRETCH'){
+      cmd.hint='拖动选中对象的端点；Esc 退出';cmdline();
+    }
+    if(ids.length)actPid=PTR[ids[0]].id;else{actPid=null;gesture=null;}
     return;
   }
   if(g&&g.mode==='select'){
@@ -2406,7 +2583,7 @@ function runCmd(n){
     case 'FILLET':setCmd('FILLET','圆角','点第一条线');cmd.sel=[];break;
     case 'CHAMFER':setCmd('CHAMFER','倒角','点第一条线');cmd.sel=[];break;
     case 'EXTEND':setCmd('EXTEND','延伸','点边界对象');break;
-    case 'TRIM':setCmd('TRIM','修剪','点边界对象');break;
+    case 'TRIM':setCmd('TRIM','剪切','直接点交点之间要移除的部分');break;
     case 'EXTENTS':zoomExt();break;
     case 'ELLIPSE':setCmd('ELLIPSE','椭圆','点中心或第一点');cmd.pts=[];break;
     case 'XLINE':setCmd('XLINE','构造线','点第一点');break;
@@ -2419,7 +2596,7 @@ function runCmd(n){
         cmd.off=d;cmd.hint='在偏移侧点一下；可连续偏移，输入 END 退出';cmdline();
       },{title2:'选中对象：'+S.sel[0].t+'；输入正距离'});
       break;
-    case 'STRETCH':if(S.sel.length)setCmd('STRETCH','拉伸','点框选区域第一个角点');else toast('请先框选对象');break;
+    case 'STRETCH':if(S.sel.length)setCmd('STRETCH','拉伸','拖动选中对象的端点；Esc 退出');else toast('请先选择要拉伸的对象');break;
     case 'LENGTHEN':setCmd('LENGTHEN','改长度','点要改长度的线/弧');break;
     case 'BREAK':setCmd('BREAK','打断','点第一个打断点');cmd.b1=null;break;
     case 'JOIN':setCmd('JJ','合并','点第一条线');cmd.sel=[];break;
@@ -2454,7 +2631,6 @@ function runCmd(n){
     case 'SETSNAP':setNumericSetting('捕捉容差（像素）',CFG.tol.snap,1,100,'1 至 100 像素',function(v){CFG.tol.snap=v;draw();return '捕捉容差已设置为 '+fmt(v)+' 像素';});break;
     case 'SETHP':setNumericSetting('拾取容差（像素）',CFG.tol.hit,1,100,'1 至 100 像素',function(v){CFG.tol.hit=v;draw();return '拾取容差已设置为 '+fmt(v)+' 像素';});break;
     case 'KB':kbShow();break;
-    case 'CMDLINE':document.getElementById('cmdInput').focus();toast('输入命令或坐标后按 Enter');break;
     case 'SAVE':saveDoc();break;
     case 'LOAD':listFiles(function(k){try{var d=JSON.parse(localStorage.getItem(k));
       S.objs=d.objs||[];ID=1;S.objs.forEach(function(o){if(o.id>=ID)ID=o.id+1;});
@@ -2679,14 +2855,15 @@ function showHelp(){
   var t='【基本操作】\n1. 点按钮选命令，再点图面定点；直接点图面是选择对象。\n'+
    '2. 单指轻点=定点/选对象；单指长按拖动=平移；双指捏合=缩放。\n'+
    '3. 电脑端：滚轮缩放，右键拖动平移。\n\n'+
-   '【绘图】直线、多段线、矩形、圆（圆心半径/两点/三点）、圆弧、文字、线性/对齐/半径标注、剖面填充。\n'+
+   '【绘图】直线、多段线、矩形、圆（圆心半径/两点/三点）、圆弧、剖面填充。\n'+
+   '【标注】文字、线性/对齐/半径标注、对象属性与属性修改；标注样式可设置箭头、文字、延伸线、精度和图层。\n'+
    '【命令行】输入命令别名（如 L、C、REC），按 Enter；绘图时每次输入一个点后按 Enter。\n'+
    '坐标系 Y 轴向上为正。坐标支持 X,Y、相对坐标 @ΔX,ΔY、极坐标 @距离<角度；例如 LINE 后输入 0,0 再输入 @50<90。多段线用 C 闭合、END 完成、U 撤销一点。\n'+
-   '【修改】移动、复制、旋转、缩放、镜像、矩形阵列、圆角、倒角、延伸、修剪、删除。\n'+
+   '【修改】移动、复制、旋转、缩放、镜像、矩形阵列、圆角、倒角、延伸、剪切、删除。剪切时直接点交点之间要移除的线段、圆弧部分。\n'+
    '【实用】测距离、求交点（自动打点）、定距分点。\n\n'+
    '【小技巧】\n· 开「正交」只能横平竖直；开「连续」可一笔接一笔画折线。\n'+
    '· 画图前先点左侧图层切换层；点色块改颜色，再点可隐藏图层。\n'+
-   '· 数字页「呼出键盘」是不用系统输入法的专用键盘，输完按确定。\n'+
+   '· 设置页「呼出键盘」是不用系统输入法的专用键盘，输完按确定。\n'+
    '· 文件页可存到本机、导出 DXF/SVG，DXF 可直接丢进网页 CAM 出刀路。\n'+
    '当前版本：v1.2　对象数 '+S.objs.length;
   alertMsg('使用帮助',t);
