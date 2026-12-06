@@ -36,6 +36,7 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
   outline:2px solid #78aef7;outline-offset:-2px;}
 .tbtn.on{background:var(--acc);border-color:var(--acc);color:#1a1205;font-weight:700;}
 .tbtn.act{background:var(--acc2);border-color:var(--acc2);color:#fff;font-weight:700;}
+.tbtn:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.45);}
 /* 侧边浮层 */
 #side{position:absolute;left:8px;top:44px;z-index:7;width:156px;background:rgba(20,27,36,.98);
   border:1px solid #303d4c;border-radius:9px;overflow:hidden;backdrop-filter:blur(8px);
@@ -58,19 +59,22 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
 #tabs{display:flex;border-bottom:1px solid var(--line);}
 .tab{flex:1 1 0;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 0;font-size:12px;color:var(--sub);cursor:pointer;}
 .tab.on{color:var(--acc);border-bottom:2px solid var(--acc);font-weight:700;background:#1a232f;}
-.page{display:none;padding:6px;gap:5px;width:100%;flex-wrap:wrap;align-items:flex-start;}
+.page{display:none;padding:5px 6px;gap:5px;width:100%;flex-wrap:nowrap;align-items:center;overflow-x:auto;overflow-y:hidden;
+  overscroll-behavior-x:contain;touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:thin;cursor:grab;}
 .page.on{display:flex;}
+.page.dragging{cursor:grabbing;scrollbar-width:none;}
 .cbtn{background:linear-gradient(180deg,#1d2632,#19212c);border:1px solid #303d4b;border-radius:7px;color:var(--txt);
-  padding:7px 4px;font-size:12px;min-width:0;flex:1 1 calc(25% - 5px);text-align:center;line-height:1.3;
+  padding:7px 12px;font-size:12px;min-width:max-content;flex:0 0 auto;text-align:center;line-height:1.3;
   cursor:pointer;transition:border-color .12s ease,background .12s ease,transform .12s ease;}
 .cbtn:active{background:#2a3646;}
 .cbtn.on{background:var(--acc);border-color:var(--acc);color:#1a1205;font-weight:700;}
 .cbtn.w{background:#3a2226;border-color:#5a2f34;color:#ffb4b4;}
 .cbtn.g{background:#1e3a2c;border-color:#2c5a41;color:#a7e0c0;}
-.sep{width:100%;height:1px;background:var(--line);margin:3px 0;}
+.sep{width:1px;height:26px;flex:0 0 1px;background:var(--line);margin:0 3px;}
 .hint{width:100%;font-size:11px;color:var(--sub);line-height:1.5;padding:2px 3px;}
+.page .hint{display:none;}
 /* 命令行 */
-#cmdline{position:absolute;left:8px;right:58px;bottom:calc(var(--toff) + 10px);z-index:10;
+#cmdline{position:relative;left:auto;right:auto;bottom:auto;z-index:10;width:auto;margin:4px 51px 4px 6px;
   min-height:40px;display:flex;align-items:center;gap:7px;padding:5px 6px 5px 9px;
   background:rgba(10,14,19,.96);border:1px solid #355b48;border-radius:9px;
   box-shadow:0 5px 18px #0009;backdrop-filter:blur(8px);}
@@ -131,7 +135,7 @@ body.mobile #top::-webkit-scrollbar{display:none;}
 body.mobile #top>*{flex:none;}
 body.mobile .brand{height:29px;margin-right:0;padding-right:7px;}
 body.mobile .brand-text{display:none;}
-body.narrow #cmdline{left:6px;right:51px;bottom:calc(var(--toff) + env(safe-area-inset-bottom) + 6px);}
+body.mobile .page .hint{display:none;}
 body.narrow #cmdStatus{max-width:36%;}
 body.narrow #toast{bottom:calc(var(--toff) + env(safe-area-inset-bottom) + 46px) !important;}
 /* 图层面板：窄屏改为底部抽屉 */
@@ -143,9 +147,9 @@ body.narrow #side .lrow{padding:11px 12px;font-size:12px;}
 body.narrow #side .lc{width:20px;height:20px;}
 body.narrow #side .ldel{padding:0 8px;font-size:17px;line-height:1.4;}
 /* 按钮触控尺寸 */
-body.mobile .cbtn{padding:11px 4px;font-size:13px;}
-body.mobile .cbtn.w,body.mobile .cbtn.g{flex:1 1 calc(33.3% - 5px);}
-body.mobile .sep{margin:4px 0;}
+body.mobile .cbtn{padding:11px 12px;font-size:13px;}
+body.mobile .cbtn.w,body.mobile .cbtn.g{flex:0 0 auto;}
+body.mobile .sep{height:30px;margin:0 3px;}
 body.mobile .tab{padding:11px 0;font-size:13px;}
 body.mobile .tbtn{padding:6px 10px;font-size:12px;}
 body.mobile .pill{font-size:11px;padding:3px 8px;}
@@ -189,12 +193,12 @@ body.panning #cv{cursor:grabbing;}
   <span class="pill">字高 <b id="tH">3</b></span>
   <span class="pill">颜色 <b id="tC">随层</b></span>
   <span class="pill" id="pSel">已选 0</span>
-  <button class="tbtn" id="bOrth">正交</button>
-  <button class="tbtn" id="bGrid">栅格</button>
-  <button class="tbtn" id="bSnap">捕捉</button>
-  <button class="tbtn" id="bPoly">连续</button>
-  <button class="tbtn" id="bUndo">撤销</button>
-  <button class="tbtn" id="bRedo">重做</button>
+  <button class="tbtn" id="bOrth" type="button" aria-label="正交" aria-pressed="false">正交</button>
+  <button class="tbtn" id="bGrid" type="button" aria-label="栅格" aria-pressed="false">栅格</button>
+  <button class="tbtn" id="bSnap" type="button" aria-label="捕捉" aria-pressed="false">捕捉</button>
+  <button class="tbtn" id="bPoly" type="button" aria-label="连续" aria-pressed="false">连续</button>
+  <button class="tbtn" id="bUndo" type="button">撤销</button>
+  <button class="tbtn" id="bRedo" type="button">重做</button>
 </div>
 
 <div id="coord">0.00 , 0.00</div>
@@ -219,15 +223,15 @@ body.panning #cv{cursor:grabbing;}
   </button>
 </div>
 
-<div id="cmdline" role="group" aria-label="命令行">
-  <span id="cmdStatus">命令就绪</span>
-  <input id="cmdInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
-    aria-label="输入命令或坐标" placeholder="输入命令或坐标，如 LINE、0,0、@20<90">
-  <button id="cmdSubmit" type="button" aria-label="执行命令" title="执行（Enter）">↵</button>
-</div>
 <div id="toast"></div>
 
 <div id="bottom">
+  <div id="cmdline" role="group" aria-label="命令行">
+    <span id="cmdStatus">命令就绪</span>
+    <input id="cmdInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+      aria-label="输入命令或坐标" placeholder="输入命令或坐标，如 LINE、0,0、@20<90">
+    <button id="cmdSubmit" type="button" aria-label="执行命令" title="执行（Enter）">↵</button>
+  </div>
   <div id="tabs">
     <div class="tab on" data-p="draw">绘图</div>
     <div class="tab" data-p="edit">修改</div>
@@ -239,7 +243,6 @@ body.panning #cv{cursor:grabbing;}
 
   <div class="page on" id="p-draw">
     <div class="cbtn" data-c="LINE">直线</div>
-    <div class="cbtn" data-c="PLINE">多段线</div>
     <div class="cbtn" data-c="RECT">矩形</div>
     <div class="cbtn" data-c="CIRCLE">圆心半径</div>
     <div class="cbtn" data-c="CIRCLE2P">两点定圆</div>
@@ -275,17 +278,11 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="TRIM">修剪</div>
     <div class="cbtn" data-c="CHPROP">修改属性</div>
     <div class="cbtn w" data-c="DEL">删除</div>
-    <div class="sep"></div>
-    <div class="cbtn g" data-c="UNDO">撤销</div>
-    <div class="cbtn g" data-c="REDO">重做</div>
     <div class="cbtn w" data-c="CLEAR">清空</div>
     <div class="hint">点选对象可多选；按住 Shift 拖动可框选，左向右为窗口选择、右向左为交叉选择。选中对象后使用变换、偏移、拉伸、属性等功能；按 Esc 取消当前命令。</div>
   </div>
 
   <div class="page" id="p-view">
-    <div class="cbtn" data-c="GRIDON">栅格开关</div>
-    <div class="cbtn" data-c="SNAPON">捕捉开关</div>
-    <div class="cbtn" data-c="ORTH">正交开关</div>
     <div class="cbtn" data-c="UCS">重置原点</div>
     <div class="sep"></div>
     <div class="cbtn" data-c="PROP">属性</div>
@@ -571,7 +568,9 @@ function dash(lt){if(lt==='dash'){ctx.setLineDash([8,5]);}else if(lt==='dot'){ct
 function poly(pts,close){ctx.beginPath();pts.forEach(function(p,i){i?ctx.lineTo(cx(p.x),cy(p.y)):ctx.moveTo(cx(p.x),cy(p.y));});
   if(close)ctx.closePath();ctx.stroke();}
 function drawObj(o,sel){
-  var L=layerOf(o.layer),col=colorOf(o),w=sel?2.4:1.3;
+  ctx.save();
+  var L=layerOf(o.layer),col=sel?'#b9ddff':colorOf(o),w=sel?3.2:1.3;
+  if(sel){ctx.shadowColor='rgba(105,175,255,.85)';ctx.shadowBlur=9;}
   ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;dash(o.lt||L.lt);
   var i,p;
   if(o.t==='LINE'||o.t==='PLINE'){poly(o.pts,o.t==='PLINE'&&o.close);}
@@ -595,16 +594,17 @@ function drawObj(o,sel){
     ctx.globalAlpha=1;
   }
   /* 夹点 */
-  if(sel){ctx.setLineDash([]);ctx.fillStyle='#f0a020';
+  if(sel){ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.setLineDash([]);ctx.fillStyle='#b9ddff';
     var g=[];
     if(o.t==='LINE'||o.t==='PLINE'){g=o.pts;}
     else if(o.t==='CIRCLE'||o.t==='ARC'){g=[o.c,{x:o.c.x+o.r,y:o.c.y},{x:o.c.x,y:o.c.y+o.r},{x:o.c.x-o.r,y:o.c.y},{x:o.c.x,y:o.c.y-o.r}];}
     else if(o.t==='TEXT'||o.t==='POINT'){g=[o.p];}
     else if(o.t==='HATCH'){g=[{x:o.b.x0,y:o.b.y0},{x:o.b.x1,y:o.b.y0},{x:o.b.x1,y:o.b.y1},{x:o.b.x0,y:o.b.y1}];}
     for(i=0;i<g.length;i++){p=g[i];ctx.fillRect(cx(p.x)-3,cy(p.y)-3,6,6);}
-    var bb=bbox(o);if(bb){ctx.strokeStyle='#2f81f7';ctx.lineWidth=1;ctx.setLineDash([3,3]);
+    var bb=bbox(o);if(bb){ctx.strokeStyle='rgba(145,198,255,.65)';ctx.lineWidth=1;ctx.setLineDash([3,3]);
       ctx.strokeRect(cx(bb.x0),cy(bb.y1),bb.x1-bb.x0,bb.y1-bb.y0);ctx.setLineDash([]);}
   }
+  ctx.restore();
 }
 function drawPreview(){
   if(!cmd||!cmd.pts||!cmd.pts.length)return;
@@ -771,7 +771,7 @@ function push(){
     S.undo.push(historyState);if(S.undo.length>80)S.undo.shift();
     historyState=current;S.redo=[];
   }
-  save();
+  save();updTop();
 }
 function undo(){if(!S.undo.length){toast('没有可撤销的操作');return;}
   S.redo.push(stateSnapshot());
@@ -1634,9 +1634,10 @@ function mkDim(type,A,B,lp){
   return o;
 }
 function drawDim(o,selected){
+  ctx.save();
   var d=CFG.dim,A=o.A,B=o.B,lp=o.lp,col=colorOf(o),L=layerOf(o.layer);
-  if(selected)col='#f0a020';
-  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1.1;ctx.setLineDash([]);
+  if(selected){col='#b9ddff';ctx.shadowColor='rgba(105,175,255,.85)';ctx.shadowBlur=9;}
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=selected?2.8:1.1;ctx.setLineDash([]);
   var ax=cx(A.x),ay=cy(A.y),bx=cx(B.x),by=cy(B.y),lx=cx(lp.x),ly=cy(lp.y);
   if(o.type==='RAD'){
     var rr=o.B.x; /* B 保存了圆心/拾取，简化：以 A 上点到圆心的距离 */
@@ -1673,10 +1674,11 @@ function drawDim(o,selected){
     ctx.rotate(-ang(A,B)*Math.PI/180);ctx.textAlign='center';
     ctx.fillText(txt,0,-d.textH*view.k*.8);ctx.restore();ctx.textAlign='left';}
   else ctx.fillText(txt,lx-tw/2,ly-d.textH*view.k*.8);
-  if(selected)drawDimGrips(o);
+  if(selected){ctx.shadowColor='transparent';ctx.shadowBlur=0;drawDimGrips(o);}
+  ctx.restore();
 }
 function drawDimGrips(o){
-  ctx.setLineDash([]);ctx.fillStyle='#f0a020';
+  ctx.setLineDash([]);ctx.fillStyle='#b9ddff';
   [o.A,o.B,o.lp].forEach(function(p){if(p)ctx.fillRect(cx(p.x)-3,cy(p.y)-3,6,6);});
 }
 
@@ -2084,18 +2086,8 @@ function ptrGestures(){
   }
   var p=PTR[ids[0]];
   if(actPid===null)actPid=p.id;
-  if(p.pointerType==='mouse'&&p.button===2){gesture={mode:'mpan',x:p.x,y:p.y,k:view.k,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
   if(view.panMode){gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
   gesture={mode:'maybe',x:p.x,y:p.y,ox:p.x,oy:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t,pt:p.pointerType,lp:p,window:!!p.shift&&!cmd};
-  if(p.pointerType==='touch'){
-    clearTimeout(cv._lt);
-    cv._lt=setTimeout(function(){
-      if(gesture&&gesture.mode==='maybe'&&!gesture.moved&&actPid===p.id){
-        gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:false,downT:gesture.downT};
-        if(navigator.vibrate)navigator.vibrate(15);
-      }
-    },350);
-  }
 }
 cv.addEventListener('pointerdown',function(e){
   if(e.target!==cv)return;
@@ -2123,9 +2115,9 @@ cv.addEventListener('pointermove',function(e){
       view.k=z.k;view.cx=z.cx;view.cy=z.cy;draw();return;
     }
   }
-  if(g.mode==='pan'||g.mode==='mpan'){
+  if(g.mode==='pan'){
     if(Math.abs(p.x-g.x)>3||Math.abs(p.y-g.y)>3)g.moved=true;
-    try{view.cx=g.cx-(p.x-g.x)/view.k;view.cy=g.cy+(p.y-g.y)/view.k;}catch(err){gesture=null;return;}   /* 手往哪拖图往哪走 */
+    view.cx=g.cx-(p.x-g.x)/view.k;view.cy=g.cy+(p.y-g.y)/view.k;
     draw();return;
   }
   if(g.mode==='select'){
@@ -2139,10 +2131,9 @@ cv.addEventListener('pointermove',function(e){
         gesture={mode:'select',x:g.x,y:g.y,moved:true,downT:g.downT};
         selWin={x0:g.x,y0:g.y,x1:p.x,y1:p.y};draw();return;
       }
-      /* 关键：触摸和鼠标在此统一切成 pan，后续位移按同一套公式累加，
-         不再依赖 panMode 分支（那条分支会因 view.k 变化把位移量成倍缩放） */
-      gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:true,downT:g.downT};
-      if(e.pointerType!=='mouse'&&GP){GP=null;}
+      gesture={mode:'blocked',moved:true,downT:g.downT};
+      if(GP){GP=null;draw();}
+      return;
     }
     if(e.pointerType==='mouse'&&(!cmd||cmd.n!=='PAN')){var wp1=worldPoint(p);GP=view.snapOn?snap(wp1):wp1;draw();}
     else if(e.pointerType!=='mouse'&&GP){GP=null;draw();}
@@ -2158,7 +2149,9 @@ function endPtr(e,cancel){
   if(wasPinch){
     if(ids.length===1){
       actPid=PTR[ids[0]].id;
-      gesture={mode:'pan',x:PTR[ids[0]].cx,y:PTR[ids[0]].cy,cx:view.cx,cy:view.cy,moved:false,downT:PTR[ids[0]].t};
+      gesture=view.panMode?
+        {mode:'pan',x:PTR[ids[0]].cx,y:PTR[ids[0]].cy,cx:view.cx,cy:view.cy,moved:false,downT:PTR[ids[0]].t}:
+        {mode:'blocked',moved:true,downT:PTR[ids[0]].t};
     }else if(ids.length===0)gesture=null;
     return;
   }
@@ -2180,10 +2173,6 @@ function endPtr(e,cancel){
     lastTap=now;
     tap(snap(worldPoint({x:g.ox,y:g.oy})));return;
   }
-  if(g&&(g.mode==='mpan'||g.mode==='pan')&&!g.moved&&!cancel){
-    if(g.mode==='mpan')tap(snap(worldPoint({x:g.ox!==undefined?g.ox:p.x,y:g.oy!==undefined?g.oy:p.y})));
-    else tap(snap(worldPoint(p)));
-  }
   if(ids.length)actPid=PTR[ids[0]].id;else{actPid=null;gesture=null;}
 }
 cv.addEventListener('pointerup',function(e){endPtr(e,false);});
@@ -2200,15 +2189,29 @@ cv.addEventListener('wheel',function(e){
 cv.addEventListener('contextmenu',function(e){e.preventDefault();});
 
 function updTop(){
-  document.getElementById('bOrth').className='tbtn'+(view.orth?' on':'');
-  document.getElementById('bGrid').className='tbtn'+(view.gridOn?' on':'');
-  document.getElementById('bSnap').className='tbtn'+(view.snapOn?' on':'');
-  document.getElementById('bPoly').className='tbtn'+(view.cont?' on':'');
+  [['bOrth','正交',view.orth],['bGrid','栅格',view.gridOn],['bSnap','捕捉',view.snapOn],
+    ['bPoly','连续',view.cont]].forEach(function(item){
+      var b=document.getElementById(item[0]),state=item[2]?'开':'关';
+      b.className='tbtn'+(item[2]?' on':'');
+      b.textContent=item[1];
+      b.setAttribute('aria-pressed',item[2]?'true':'false');
+      b.setAttribute('aria-label',item[1]+'：'+state);
+      b.title=item[1]+'：'+state+'，点击切换';
+    });
+  var undoButton=document.getElementById('bUndo'),redoButton=document.getElementById('bRedo');
+  undoButton.disabled=!S.undo.length;undoButton.title=S.undo.length?'撤销上一步':'没有可撤销的操作';
+  redoButton.disabled=!S.redo.length;redoButton.title=S.redo.length?'重做上一步':'没有可重做的操作';
   document.getElementById('pSel').textContent='已选 '+S.sel.length+(SNAPMSG?' · '+SNAPMSG:'');
   document.getElementById('tH').textContent=CFG.textH;
   document.getElementById('tC').textContent=CFG.color==='BYLAYER'?'随层':CFG.color;
   syncViewbar();
 }
+document.getElementById('bOrth').onclick=function(){view.orth=!view.orth;draw();};
+document.getElementById('bGrid').onclick=function(){view.gridOn=!view.gridOn;draw();};
+document.getElementById('bSnap').onclick=function(){view.snapOn=!view.snapOn;draw();};
+document.getElementById('bPoly').onclick=function(){view.cont=!view.cont;updTop();};
+document.getElementById('bUndo').onclick=undo;
+document.getElementById('bRedo').onclick=redo;
 function syncViewbar(){
   var pan=document.querySelector('[data-view="PAN"]');
   var layers=document.querySelector('[data-view="LAYERS"]');
@@ -2274,6 +2277,35 @@ document.querySelectorAll('.tab').forEach(function(t){
     t.classList.add('on');
     var p=document.getElementById('p-'+t.getAttribute('data-p'));if(p)p.classList.add('on');
   };
+});
+
+document.querySelectorAll('.page').forEach(function(page){
+  var drag=null,suppressClick=false;
+  page.addEventListener('pointerdown',function(e){
+    if(e.pointerType!=='mouse'||e.button!==0||page.scrollWidth<=page.clientWidth)return;
+    drag={id:e.pointerId,x:e.clientX,left:page.scrollLeft,moved:false};
+  });
+  page.addEventListener('pointermove',function(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    var dx=e.clientX-drag.x;
+    if(!drag.moved&&Math.abs(dx)<6)return;
+    if(!drag.moved){
+      drag.moved=true;suppressClick=true;page.classList.add('dragging');
+      try{page.setPointerCapture(e.pointerId);}catch(_){}
+    }
+    e.preventDefault();page.scrollLeft=drag.left-dx;
+  });
+  function endPageDrag(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    var moved=drag.moved;drag=null;page.classList.remove('dragging');
+    if(moved)setTimeout(function(){suppressClick=false;},0);
+  }
+  page.addEventListener('pointerup',endPageDrag);
+  page.addEventListener('pointercancel',endPageDrag);
+  page.addEventListener('click',function(e){
+    if(!suppressClick)return;
+    suppressClick=false;e.preventDefault();e.stopImmediatePropagation();
+  },true);
 });
 
 /* 命令按钮 */
