@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#10151c">
-<title>掌上CAD · 中文轻量制图</title>
+<title>天海CAD</title>
 <style>
 :root{
   --bg:#0d1117; --panel:#141b24; --panel2:#1b2430; --line:#26303d;
@@ -132,7 +132,7 @@ body.mobile .hint{display:block;}
 body.mobile #top{flex-wrap:wrap;overflow:visible;padding-bottom:4px;top:0;background:rgba(13,17,23,.96);}
 body.mobile #top>*{flex:none;}
 body.mobile .brand{height:29px;margin-right:0;padding-right:7px;}
-body.mobile .brand-text{display:none;}
+body.mobile .brand-text{display:inline;}
 body.mobile .page .hint{display:none;}
 body.narrow #cmdStatus{max-width:36%;}
 body.narrow #toast{bottom:calc(var(--toff) + env(safe-area-inset-bottom) + 46px) !important;}
@@ -182,9 +182,9 @@ body.panning #cv{cursor:grabbing;}
 <canvas id="cv"></canvas>
 
 <div id="top">
-  <div class="brand" aria-label="掌上 CAD">
+  <div class="brand" aria-label="天海 CAD">
     <span class="brand-mark">⌗</span>
-    <span class="brand-text">掌上 CAD</span>
+    <span class="brand-text">天海CAD</span>
   </div>
   <span class="pill">命令 <b id="cmd">就绪</b></span>
   <span class="pill">层 <b id="curLayer">0</b></span>
@@ -265,6 +265,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="SCALE">缩放</div>
     <div class="cbtn" data-c="MIRROR">镜像</div>
     <div class="cbtn" data-c="ARRAY">矩形阵列</div>
+    <div class="cbtn" data-c="POLARARRAY">环形阵列</div>
     <div class="cbtn" data-c="OFFSET">偏移</div>
     <div class="cbtn" data-c="STRETCH">拉伸</div>
     <div class="cbtn" data-c="LENGTHEN">改长度</div>
@@ -277,7 +278,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="CHPROP">修改属性</div>
     <div class="cbtn w" data-c="DEL">删除</div>
     <div class="cbtn w" data-c="CLEAR">清空</div>
-    <div class="hint">点选对象可多选；按住 Shift 拖动可框选，左向右为窗口选择、右向左为交叉选择。选中对象后使用变换、偏移、拉伸、属性等功能；按 Esc 取消当前命令。</div>
+    <div class="hint">进入「选择」后可点选或拖动框选，左向右为完整包含、右向左为交叉选择。选中对象后使用变换、偏移、拉伸、属性等功能；按 Esc 退出选择/取消命令。</div>
   </div>
 
   <div class="page" id="p-view">
@@ -723,6 +724,15 @@ function snap(p){
 var SNAPMSG='';
 
 /* ============ 选中 ============ */
+function insideClosedPolyline(o,p){
+  if(o.t!=='PLINE'||!o.close||o.pts.length<3)return false;
+  var inside=false;
+  for(var i=0,j=o.pts.length-1;i<o.pts.length;j=i++){
+    var a=o.pts[i],b=o.pts[j];
+    if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+  }
+  return inside;
+}
 function pick(p){
   var t=CFG.tol.hit/view.k,best=null,bd=1e9,i,o;
   for(i=0;i<S.objs.length;i++){o=S.objs[i];if(layerOf(o.layer).h)continue;
@@ -732,13 +742,15 @@ function pick(p){
         if(o.t==='LINE'&&j===o.pts.length-1)break;
         var u=Math.min(1,Math.max(0,((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)||1)));
         var q={x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y)};d=Math.min(d,dist(p,q));}
+      if(insideClosedPolyline(o,p))d=0;
     }
-    else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
+    else if(o.t==='CIRCLE'){d=Math.max(0,dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
     else if(o.t==='ELLIPSE'){
       var er=(o.rot||0)*Math.PI/180,ex=p.x-o.c.x,ey=p.y-o.c.y;
       var lx=ex*Math.cos(er)+ey*Math.sin(er),ly=-ex*Math.sin(er)+ey*Math.cos(er);
-      d=Math.abs(Math.sqrt((lx*lx)/(o.a*o.a)+(ly*ly)/(o.b*o.b))-1)*Math.min(o.a,o.b);
+      var ellipseRatio=Math.sqrt((lx*lx)/(o.a*o.a)+(ly*ly)/(o.b*o.b));
+      d=ellipseRatio<=1?0:Math.abs(ellipseRatio-1)*Math.min(o.a,o.b);
     }
     else if(o.t==='XLINE')d=Math.abs((p.x-o.p.x)*o.d.y-(p.y-o.p.y)*o.d.x);
     else if(o.t==='TEXT'){var bb=bbox(o);d=hitBox(bb,p)?0:9999;}
@@ -785,10 +797,17 @@ function newObj(t,d){var o={id:ID++,t:t,layer:cur,color:CFG.color};
   for(var k in d)o[k]=d[k];return o;}
 function setCmd(n,txt,hint){
   cmd={n:n,pts:[],stage:0,txt:txt||'',hint:hint||''};
+  var selectButton=document.querySelector('#p-edit [data-c="SEL"]');
+  if(selectButton)selectButton.classList.toggle('on',n==='SEL');
   if(KEEPSEL.indexOf(n)<0)S.sel=[];
   view.showSel=S.sel.length>0;GP=null;selWin=null;draw();cmdline();
 }
-function finish(msg){cmd=null;GP=null;selWin=null;view.panMode=false;syncViewbar();draw();cmdline();if(msg)toast(msg);}
+function finish(msg){
+  cmd=null;GP=null;selWin=null;view.panMode=false;
+  var selectButton=document.querySelector('#p-edit [data-c="SEL"]');
+  if(selectButton)selectButton.classList.remove('on');
+  syncViewbar();draw();cmdline();if(msg)toast(msg);
+}
 function cmdline(){
   var status=document.getElementById('cmdStatus'),input=document.getElementById('cmdInput');
   if(cmd){
@@ -801,7 +820,7 @@ function cmdline(){
   document.getElementById('cmd').textContent=cmd?cmd.txt:'就绪';
 }
 function tap(p){
-  if(cmd)return step(p);
+  if(cmd&&cmd.n!=='SEL')return step(p);
   var o=pick(p);
   if(o){var i=S.sel.indexOf(o);
     if(i>=0)S.sel.splice(i,1);else S.sel.push(o);}
@@ -1030,6 +1049,35 @@ function step(p){
           var cp=cloneObj(src);cp.forEach(function(o){o.id=ID++;
             applyMove([o],{x:c*dx,y:r*dy});S.objs.push(o);});}
         push();finish('阵列完成，共 '+(cols*rows)+' 份');});}}
+  else if(n==='POLARARRAY'){
+    if(!S.sel.length){toast('请先选中对象');return finish();}
+    var center=p,items=S.sel.length;
+    cmd.pts.push(center);draw();
+    askNA('环形阵列',[
+      {k:'阵列总数（含原对象，1–500）',d:'6'},
+      {k:'填充角度（度；正逆时针、负顺时针）',d:'360'}
+    ],function(v){
+      var count=Number(v[0]),sweep=Number(v[1]);
+      if(!isFinite(count)||Math.floor(count)!==count||count<1||count>500){
+        toast('阵列总数须为 1 至 500 的整数');return false;
+      }
+      if(!isFinite(sweep)||sweep===0||Math.abs(sweep)>36000){
+        toast('填充角度须为非零且不超过 36000° 的数字');return false;
+      }
+      if(count===1){finish('环形阵列完成，共 1 份');return;}
+      var source=cloneObj(S.sel),fullCircle=Math.abs(sweep%360)<1e-9;
+      for(var i=1;i<count;i++){
+        var fraction=fullCircle?i/count:i/(count-1),rotation=sweep*fraction;
+        var copies=cloneObj(source);
+        copies.forEach(function(o){
+          o.id=ID++;
+          trObj(o,function(q){return rot(q,center,rotation);},1);
+          S.objs.push(o);
+        });
+      }
+      push();finish('环形阵列完成，共 '+count+' 份（'+items+' 个源对象）');
+    });
+  }
   else if(n==='EXTEND'||n==='TRIM'||n==='EXTEND2'||n==='TRIM2'){
     if((n==='EXTEND'||n==='TRIM')&&!cmd.bound){
       var b0=pickAny(p);
@@ -1564,14 +1612,16 @@ function pickAny(p,only){
         var u=Math.min(1,Math.max(0,((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)||1)));
         d=Math.min(d,dist(p,{x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y)}));
       }
+      if(insideClosedPolyline(o,p))d=0;
     }
-    else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
+    else if(o.t==='CIRCLE'){d=Math.max(0,dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
     else if(o.t==='XLINE')d=Math.abs((p.x-o.p.x)*o.d.y-(p.y-o.p.y)*o.d.x);
     else if(o.t==='ELLIPSE'){
       var er=(o.rot||0)*Math.PI/180,ex=p.x-o.c.x,ey=p.y-o.c.y;
       var lx=ex*Math.cos(er)+ey*Math.sin(er),ly=-ex*Math.sin(er)+ey*Math.cos(er);
-      d=Math.abs(Math.sqrt((lx*lx)/(o.a*o.a)+(ly*ly)/(o.b*o.b))-1)*Math.min(o.a,o.b);
+      var ellipseRatio=Math.sqrt((lx*lx)/(o.a*o.a)+(ly*ly)/(o.b*o.b));
+      d=ellipseRatio<=1?0:Math.abs(ellipseRatio-1)*Math.min(o.a,o.b);
     }
     else if(o.t==='TEXT'||o.t==='HATCH'){var bb=bbox(o);d=(bb&&hitBox(bb,p))?0:9999;}
     else if(o.t==='POINT'){d=dist(p,o.p);}
@@ -2097,8 +2147,9 @@ function ptrGestures(){
   }
   var p=PTR[ids[0]];
   if(actPid===null)actPid=p.id;
-  if(view.panMode){gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
-  gesture={mode:'maybe',x:p.x,y:p.y,ox:p.x,oy:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t,pt:p.pointerType,lp:p,window:!!p.shift&&!cmd};
+  if(view.panMode&&!(cmd&&cmd.n==='SEL')){gesture={mode:'pan',x:p.x,y:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t};return;}
+  gesture={mode:'maybe',x:p.x,y:p.y,ox:p.x,oy:p.y,cx:view.cx,cy:view.cy,moved:false,downT:p.t,pt:p.pointerType,lp:p,
+    window:!!p.shift||!!(cmd&&cmd.n==='SEL')};
 }
 cv.addEventListener('pointerdown',function(e){
   if(e.target!==cv)return;
@@ -2138,7 +2189,7 @@ cv.addEventListener('pointermove',function(e){
     var moved=Math.abs(p.x-g.x)>6||Math.abs(p.y-g.y)>6||Math.hypot(p.x-g.ox,p.y-g.oy)>6;
     if(moved){
       g.moved=true;clearTimeout(cv._lt);
-      if(e.pointerType==='mouse'&&g.window){
+      if(g.window){
         gesture={mode:'select',x:g.x,y:g.y,moved:true,downT:g.downT};
         selWin={x0:g.x,y0:g.y,x1:p.x,y1:p.y};draw();return;
       }
@@ -2324,9 +2375,9 @@ var noSelCmds={};
 document.querySelectorAll('.cbtn').forEach(function(b){
   b.onclick=function(){runCmd(b.getAttribute('data-c'));};
 });
-var KEEPSEL=['MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP'];
+var KEEPSEL=['SEL','MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP'];
 function runCmd(n){
-  var needSel=['MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','DEL','PROP','OFFSET','CHPROP','JOIN','STRETCH'];
+  var needSel=['MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','DEL','PROP','OFFSET','CHPROP','JOIN','STRETCH'];
   var _keep=S.sel.slice();  if(needSel.indexOf(n)>=0&&!S.sel.length){toast('先点选对象，再执行此命令');return;}
   switch(n){
     case 'LINE':setCmd('LINE','直线','点起点');break;
@@ -2344,13 +2395,14 @@ function runCmd(n){
     case 'HATCH':doHatch();break;
     case 'DIST':setCmd('DIST','测量距离','点第一点');break;
     case 'FIND':setCmd('FIND','求交点','点第一条线');break;
-    case 'SEL':toast('直接点图面选择；按住 Shift 从左向右框选，右向左交叉选择');finish();break;
+    case 'SEL':setCmd('SEL','选择','点选对象或拖动框选；左→右包含，右→左交叉；Esc 退出');break;
     case 'MOVE':setCmd('MOVE','移动','点基点');cmd.pts=[];break;
     case 'COPY':setCmd('COPY','复制','点基点');cmd.mode=view.cont?'CONT':'ONE';break;
     case 'ROTATE':setCmd('ROTATE','旋转','点旋转中心');break;
     case 'SCALE':setCmd('SCALE','缩放','点基点');break;
     case 'MIRROR':setCmd('MIRROR','镜像','点对称轴第一点');break;
     case 'ARRAY':setCmd('ARRAY','矩形阵列','点第一角');break;
+    case 'POLARARRAY':setCmd('POLARARRAY','环形阵列','点阵列中心');break;
     case 'FILLET':setCmd('FILLET','圆角','点第一条线');cmd.sel=[];break;
     case 'CHAMFER':setCmd('CHAMFER','倒角','点第一条线');cmd.sel=[];break;
     case 'EXTEND':setCmd('EXTEND','延伸','点边界对象');break;
@@ -2523,7 +2575,8 @@ var CMD_ALIASES={
   EL:'ELLIPSE',ELLIPSE:'ELLIPSE',XL:'XLINE',XLINE:'XLINE',AREA:'AREA',
   ARC2:'ARC2',M:'MOVE',MOVE:'MOVE',CO:'COPY',COPY:'COPY',
   RO:'ROTATE',ROTATE:'ROTATE',S:'SCALE',SCALE:'SCALE',MI:'MIRROR',MIRROR:'MIRROR',
-  ARRAY:'ARRAY',AR:'ARRAY',OFFSET:'OFFSET',O:'OFFSET',STRETCH:'STRETCH',LEN:'LENGTHEN',LENGTHEN:'LENGTHEN',
+  ARRAY:'ARRAY',AR:'ARRAY',POLARARRAY:'POLARARRAY',PA:'POLARARRAY',SEL:'SEL',
+  OFFSET:'OFFSET',O:'OFFSET',STRETCH:'STRETCH',LEN:'LENGTHEN',LENGTHEN:'LENGTHEN',
   BREAK:'BREAK',BR:'BREAK',JOIN:'JOIN',J:'JOIN',FILLET:'FILLET',F:'FILLET',CHAMFER:'CHAMFER',CHA:'CHAMFER',
   EXTEND:'EXTEND',EX:'EXTEND',TRIM:'TRIM',TR:'TRIM',CHPROP:'CHPROP',
   DEL:'DEL',DELETE:'DEL',Z:'EXTENTS',ZOOM:'EXTENTS',EXTENTS:'EXTENTS',
