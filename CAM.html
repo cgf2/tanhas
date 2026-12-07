@@ -520,13 +520,18 @@ function lineInt(p1,p2,p3,p4){
   return {x:(b2*c1-b1*c2)/d,y:(a1*c2-a2*c1)/d};
 }
 function circleLineInt(c,r,a,b){
-  var d=norm2(a,b),mx=(a.x+b.x)/2-c.x,my=(a.y+b.y)/2-c.y;
-  var t=d.dx*mx+d.dy*my,h=Math.sqrt(Math.max(0,r*r-(mx*mx+my*my-t*t)));
-  var res=[];
-  if(Math.abs(h)<1e-9)res.push({x:c.x+t*d.dx,y:c.y+t*d.dy});
-  else[ -h,h ].forEach(function(k){
-    res.push({x:c.x+(t+k)*d.dx,y:c.y+(t+k)*d.dy});});
-  return res;
+  var dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+  if(length<1e-12||!(r>=0))return [];
+  var ux=dx/length,uy=dy/length,fx=a.x-c.x,fy=a.y-c.y,
+    along=-(fx*ux+fy*uy),perp2=fx*fx+fy*fy-along*along,radius2=r*r,
+    discriminant=radius2-perp2,epsilon=1e-12*Math.max(radius2,perp2,Number.MIN_VALUE);
+  if(discriminant< -epsilon)return [];
+  var foot={x:a.x+along*ux,y:a.y+along*uy},half=Math.sqrt(Math.max(0,discriminant));
+  if(half<=Math.sqrt(epsilon))return [foot];
+  return [
+    {x:foot.x-half*ux,y:foot.y-half*uy},
+    {x:foot.x+half*ux,y:foot.y+half*uy}
+  ];
 }
 function circleCircleInt(c1,r1,c2,r2){
   var d=Math.hypot(c2.x-c1.x,c2.y-c1.y);
@@ -935,7 +940,7 @@ function pick(p){
         var q={x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y)};d=Math.min(d,dist(p,q));}
       if(insideClosedPolyline(o,p))d=0;
     }
-    else if(o.t==='CIRCLE'){d=Math.max(0,dist(p,o.c)-o.r);}
+    else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
     else if(o.t==='ELLIPSE'){
       var er=(o.rot||0)*Math.PI/180,ex=p.x-o.c.x,ey=p.y-o.c.y;
@@ -1738,30 +1743,41 @@ function trimLineAtPoint(target,p){
   var clicked=dotU(a,b,p),projected={x:a.x+(b.x-a.x)*clicked,y:a.y+(b.y-a.y)*clicked};
   if(clicked<0||clicked>1||dist(projected,p)>CFG.tol.hit/view.k)return false;
   var hits=[];
+  function lineParameter(c,d,finite){
+    var rx=b.x-a.x,ry=b.y-a.y,sx=d.x-c.x,sy=d.y-c.y,
+      qx=c.x-a.x,qy=c.y-a.y,den=rx*sy-ry*sx;
+    var scale=Math.hypot(rx,ry)*Math.hypot(sx,sy);
+    if(scale<1e-12||Math.abs(den)<=scale*1e-12)return null;
+    var t=(qx*sy-qy*sx)/den,u=(qx*ry-qy*rx)/den;
+    if(t<-1e-10||t>1+1e-10||(finite&&(u<-1e-10||u>1+1e-10)))return null;
+    return Math.max(0,Math.min(1,t));
+  }
   S.objs.forEach(function(other){
     if(other===target||layerOf(other.layer).h)return;
     if(other.t==='LINE'||other.t==='PLINE'||other.t==='XLINE'){
       boundarySegments(other).forEach(function(edge){
-        var q=lineInt(a,b,edge[0],edge[1]);if(!q)return;
-        var t=dotU(a,b,q),u=dotU(edge[0],edge[1],q);
-        if(t>1e-8&&t<1-1e-8&&(other.t==='XLINE'||(u>=-1e-8&&u<=1+1e-8)))hits.push(t);
+        var t=lineParameter(edge[0],edge[1],other.t!=='XLINE');
+        if(t!==null)hits.push(t);
       });
     }else if(other.t==='CIRCLE'||other.t==='ARC'){
       circleLineInt(other.c,other.r,a,b).forEach(function(q){
         var t=dotU(a,b,q);
-        if(t>1e-8&&t<1-1e-8&&(other.t!=='ARC'||ptOnArc(other,q)))hits.push(t);
+        if(t>=-1e-8&&t<=1+1e-8&&(other.t!=='ARC'||ptOnArc(other,q)))
+          hits.push(Math.max(0,Math.min(1,t)));
       });
     }
   });
-  var cuts=uniqueParams(hits);
+  var cuts=uniqueParams(hits.filter(function(t){return isFinite(t)&&t>=-1e-8&&t<=1+1e-8;})
+    .map(function(t){return Math.max(0,Math.min(1,t));}));
   if(!cuts.length)return false;
-  var bounds=[0].concat(cuts,[1]),remove=clickedInterval(bounds,clicked),pieces=[];
+  var bounds=uniqueParams([0].concat(cuts,[1])),remove=clickedInterval(bounds,clicked),pieces=[];
   for(var i=0;i<bounds.length-1;i++)if(i!==remove){
     var piece=cloneObj([target])[0];
     piece.pts=[lerp(a,b,bounds[i]),lerp(a,b,bounds[i+1])];pieces.push(piece);
   }
-  if(!pieces.length)return false;
   var at=S.objs.indexOf(target);
+  if(at<0)return false;
+  if(!pieces.length){S.objs.splice(at,1);return true;}
   pieces.forEach(function(o,i){o.id=i===0?target.id:ID++;});
   S.objs.splice.apply(S.objs,[at,1].concat(pieces));
   return true;
@@ -2000,7 +2016,7 @@ function pickAny(p,only){
       }
       if(insideClosedPolyline(o,p))d=0;
     }
-    else if(o.t==='CIRCLE'){d=Math.max(0,dist(p,o.c)-o.r);}
+    else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
     else if(o.t==='XLINE')d=Math.abs((p.x-o.p.x)*o.d.y-(p.y-o.p.y)*o.d.x);
     else if(o.t==='ELLIPSE'){
@@ -3786,7 +3802,8 @@ function endPtr(e,cancel){
       selWin=null;updTop();draw();return;
     }
     lastTap=now;
-    tap(snap(worldPoint({x:g.ox,y:g.oy})));return;
+    var clickPoint=worldPoint({x:g.ox,y:g.oy});
+    tap(cmd&&cmd.n==='TRIM'?clickPoint:snap(clickPoint));return;
   }
   if(ids.length)actPid=PTR[ids[0]].id;else{actPid=null;gesture=null;}
 }
