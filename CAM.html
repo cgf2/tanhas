@@ -1351,7 +1351,7 @@ function step(p){
   else if(n==='TRIM'){
     var trimTarget=pickAny(p,['LINE','CIRCLE','ARC']);
     if(!trimTarget){toast('请点在线段、圆或圆弧上要剪切的部分');return;}
-    if(trimAtPoint(trimTarget,p)){push();toast('已剪切所选部分');draw();}
+    if(trimAtPoint(trimTarget,p)){push();setSel([byId(trimTarget.id)].filter(Boolean));toast('已剪切所选部分');draw();}
     else toast('该部分没有位于交点之间，无法剪切');
     cmdline();
   }
@@ -1368,7 +1368,7 @@ function step(p){
     var to2=pickAny(p,['LINE']);
     if(!to2||to2===cmd.bound){toast('请点在要延伸的线段上');return;}
     var did=extendOne(to2,cmd.bound,p);
-    if(did){push();toast('已延长');draw();}
+    if(did){push();setSel([to2]);toast('已延长');draw();}
     else toast('这里没有可延长的交点');
     cmdline();
   }
@@ -1542,22 +1542,23 @@ function step(p){
     if(!fo){toast('请点在直线或多段线上');return;}
     cmd.sel=cmd.sel||[];
     if(cmd.sel.indexOf(fo)>=0){toast('已选过该对象，请点另一条');return;}
-    cmd.sel.push(fo);dot(p,4,'#f0a020');draw();
+    cmd.sel.push(fo);cmd.pickPts=cmd.pickPts||[];cmd.pickPts.push({x:p.x,y:p.y});
+    dot(p,4,'#f0a020');draw();
     if(cmd.sel.length===2){
-      var L1=cmd.sel[0],L2=cmd.sel[1];
+      var L1=cmd.sel[0],L2=cmd.sel[1],pick1=cmd.pickPts[0],pick2=cmd.pickPts[1];
       if(n==='FILLET'){
         askNum('圆角半径',fmt(CFG.grid),function(v){
           var r=parseFloat(v);if(!isFinite(r)||r<0){toast('圆角半径必须是非负有效数字');return;}
-          var ok=doFillet(L1,L2,r);
+          var ok=doFillet(L1,L2,r,pick1,pick2);
           if(ok){push();finish('圆角已生成 R='+fmt(r));}
-          else{toast('圆角失败：请选择相交的直线，且半径须适合线段长度');cmd.sel=[];draw();finish();}
-        },{title2:'输入 0 可仅剪切/延伸至交点；正数为圆角半径'});
+          else{toast('圆角失败：请选择相交直线，点击位置保留侧的线段长度须满足半径要求');cmd.sel=[];draw();finish();}
+        },{title2:'点击每条直线的位置决定要保留的一侧；输入 0 可仅修剪至交点'});
       } else askNA('倒角距离',[{k:'第一距离',d:fmt(CFG.grid)},{k:'第二距离',d:fmt(CFG.grid)}],function(v){
         var d1=parseFloat(v[0]),d2=parseFloat(v[1]);
         if(!isFinite(d1)||!isFinite(d2)||d1<0||d2<0){toast('倒角距离必须是非负有效数字');return;}
-        var ok=doChamfer(L1,L2,d1,d2);
+        var ok=doChamfer(L1,L2,d1,d2,pick1,pick2);
         if(ok){push();finish('倒角已生成');}
-        else{toast('倒角失败：请选择相交直线并输入不超过线段长度的距离');cmd.sel=[];draw();finish();}
+        else{toast('倒角失败：请选择相交直线，点击位置保留侧的线段长度须满足倒角距离');cmd.sel=[];draw();finish();}
       });
     }}
   else if(n==='PAN'){/* 手势处理 */}
@@ -1841,13 +1842,23 @@ function trimCurveAtPoint(target,p){
 function trimAtPoint(target,p){
   return target.t==='LINE'?trimLineAtPoint(target,p):trimCurveAtPoint(target,p);
 }
-function doFillet(L1,L2,R){
+function trimSideIndex(line,intersection,clickPoint){
+  var a=line.pts[0],b=line.pts[1],intersectionT=dotU(a,b,intersection);
+  if(clickPoint){
+    var clickT=dotU(a,b,clickPoint);
+    if(clickT<intersectionT-1e-8)return 0;
+    if(clickT>intersectionT+1e-8)return 1;
+  }
+  return dist(intersection,a)>=dist(intersection,b)?0:1;
+}
+function doFillet(L1,L2,R,pick1,pick2){
   if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(R)||R<0)return false;
   var s1=L1.pts,s2=L2.pts;
   if(!s1||!s2||s1.length!==2||s2.length!==2)return false;
   var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);if(!ip)return false;
-  var i1=dist(ip,s1[0])<=dist(ip,s1[1])?0:1,i2=dist(ip,s2[0])<=dist(ip,s2[1])?0:1;
-  var far1=s1[1-i1],far2=s2[1-i2],v1=norm2(ip,far1),v2=norm2(ip,far2);
+  var keep1=trimSideIndex(L1,ip,pick1),keep2=trimSideIndex(L2,ip,pick2),
+    trim1=1-keep1,trim2=1-keep2,
+    v1=norm2(ip,s1[keep1]),v2=norm2(ip,s2[keep2]);
   if(v1.L<1e-9||v2.L<1e-9)return false;
   var dot=Math.max(-1,Math.min(1,v1.dx*v2.dx+v1.dy*v2.dy)),theta=Math.acos(dot);
   if(theta<1e-6||Math.abs(Math.PI-theta)<1e-6)return false;
@@ -1865,19 +1876,20 @@ function doFillet(L1,L2,R){
     if(turn>0){while(sw<=0)sw+=360;}else{while(sw>=0)sw-=360;}
     fillet=newObj('ARC',{c:center,r:R,start:a1,sweep:sw});
   }
-  s1[i1]=p1;s2[i2]=p2;
+  s1[trim1]=p1;s2[trim2]=p2;
   if(fillet)S.objs.push(fillet);
   return true;
 }
-function doChamfer(L1,L2,d1,d2){
+function doChamfer(L1,L2,d1,d2,pick1,pick2){
   if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(d1)||!isFinite(d2)||d1<0||d2<0||d1+d2<=0)return false;
   var s1=L1.pts,s2=L2.pts;if(!s1||!s2||s1.length!==2||s2.length!==2)return false;
   var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);if(!ip)return false;
-  var i1=dist(ip,s1[0])<=dist(ip,s1[1])?0:1,i2=dist(ip,s2[0])<=dist(ip,s2[1])?0:1;
-  var v1=norm2(ip,s1[1-i1]),v2=norm2(ip,s2[1-i2]);
+  var keep1=trimSideIndex(L1,ip,pick1),keep2=trimSideIndex(L2,ip,pick2),
+    trim1=1-keep1,trim2=1-keep2,
+    v1=norm2(ip,s1[keep1]),v2=norm2(ip,s2[keep2]);
   if(d1>v1.L+1e-8||d2>v2.L+1e-8)return false;
   var p1={x:ip.x+v1.dx*d1,y:ip.y+v1.dy*d1},p2={x:ip.x+v2.dx*d2,y:ip.y+v2.dy*d2};
-  s1[i1]=p1;s2[i2]=p2;
+  s1[trim1]=p1;s2[trim2]=p2;
   S.objs.push(newObj('LINE',{pts:[p1,p2]}));
   return true;
 }
@@ -2001,6 +2013,15 @@ function extendOne(t,bound,p){
   t.pts[startSide?0:1]=hit;draw();return true;
 }
 /* 点选对象（含文字/填充/圆，命中容差内取最近） */
+function highlightModifyTarget(target){
+  if(!cmd||['MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET',
+    'STRETCH','LENGTHEN','BREAK','JOIN','JJ','FILLET','CHAMFER','EXTEND','EXTEND2','TRIM'].indexOf(cmd.n)<0)return;
+  var targets=[];
+  if(cmd.n==='FILLET'||cmd.n==='CHAMFER')targets=(cmd.sel||[]).slice();
+  if((cmd.n==='EXTEND'||cmd.n==='EXTEND2')&&cmd.bound)targets.push(cmd.bound);
+  if(target&&targets.indexOf(target)<0)targets.push(target);
+  setSel(targets);
+}
 function pickAny(p,only){
   var t=CFG.tol.hit/view.k,best=null,bd=t;
   for(var i=0;i<S.objs.length;i++){
@@ -2030,6 +2051,7 @@ function pickAny(p,only){
     else if(o.t==='DIM')d=dimHitDistance(o,p);
     if(d<bd){bd=d;best=o;}
   }
+  if(best)highlightModifyTarget(best);
   return best;
 }
 /* 填充：按轮廓顶点挖空（含岛屿），角度 45°/135° 双向 */
@@ -3633,7 +3655,17 @@ function angle360(a){return ((a%360)+360)%360;}
 function moveGrip(g,p){
   var o=g.obj,source=g.original,grip=g.grip;
   if(grip.kind==='point'){
-    o.pts=clone(source.pts);o.pts[grip.index]={x:p.x,y:p.y};
+    o.pts=clone(source.pts);
+    if(o.t==='LINE'&&source.pts.length===2){
+      var fixed=source.pts[grip.index===0?1:0],
+        originalEnd=source.pts[grip.index],
+        dx=originalEnd.x-fixed.x,dy=originalEnd.y-fixed.y,
+        length=Math.hypot(dx,dy);
+      if(length>1e-12){
+        var amount=Math.max(1/view.k,((p.x-fixed.x)*dx+(p.y-fixed.y)*dy)/length);
+        o.pts[grip.index]={x:fixed.x+dx/length*amount,y:fixed.y+dy/length*amount};
+      }else o.pts[grip.index]={x:p.x,y:p.y};
+    }else o.pts[grip.index]={x:p.x,y:p.y};
   }else{
     o.c=clone(source.c);o.r=source.r;
     var angle=ang(o.c,p),end=source.start+source.sweep;
@@ -3885,6 +3917,7 @@ function cancelToSelect(){
     mIn.classList.remove('on');inCb=null;
     document.getElementById('mIn').querySelector('[data-a="ok"]').style.display='';
   }
+  S.sel=[];view.showSel=false;
   runCmd('SEL');
 }
 function toggleLayers(){
@@ -3953,7 +3986,7 @@ var noSelCmds={};
 document.querySelectorAll('.cbtn').forEach(function(b){
   b.onclick=function(){runCmd(b.getAttribute('data-c'));};
 });
-var KEEPSEL=['SEL','MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP','DIMSMART','CENTERLINE'];
+var KEEPSEL=['SEL','MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP','DIMSMART','CENTERLINE','EXTEND'];
 function centerlineLayerName(){
   var name='中心线',layer=null;
   for(var i=0;i<LAYERS.length;i++)if(LAYERS[i].n===name){layer=LAYERS[i];break;}
