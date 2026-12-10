@@ -97,6 +97,18 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
 #cmdSubmit{width:30px;height:29px;flex:none;border:1px solid #2f8059;border-radius:6px;
   background:#1e4935;color:#a7e0c0;font-size:17px;line-height:1;cursor:pointer;}
 #cmdSubmit:hover{background:#285e43;}
+#cmdKeyboard{display:none;padding:5px 6px 7px;background:#0f141b;border-top:1px solid var(--line);}
+#bottom.command-keyboard-open #cmdKeyboard{display:block;}
+#bottom.command-keyboard-open #tabs,#bottom.command-keyboard-open .page{display:none !important;}
+.cmd-key-row{display:flex;gap:4px;margin-bottom:4px;}
+.cmd-key-row:last-child{margin-bottom:0;}
+.cmd-key{flex:1;min-width:0;min-height:36px;padding:5px 2px;border:1px solid #2e3a49;border-radius:6px;
+  background:#1e2733;color:var(--txt);font-size:14px;font-weight:600;touch-action:manipulation;}
+.cmd-key:active{background:#33415a;}
+.cmd-key.fn{background:#182130;color:var(--acc);font-size:12px;}
+.cmd-key.act{background:#1e4935;border-color:#2f8059;color:#a7e0c0;}
+body.mobile .cmd-key{min-height:40px;font-size:15px;}
+body.mobile .cmd-key.fn{font-size:12px;}
 #cmdline .cur{animation:bl .7s steps(1) infinite;}
 @keyframes bl{50%{opacity:0}}
 /* 弹窗 */
@@ -244,10 +256,11 @@ body.panning #cv{cursor:grabbing;}
 <div id="bottom">
   <div id="cmdline" role="group" aria-label="命令行">
     <span id="cmdStatus">命令就绪</span>
-    <input id="cmdInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+    <input id="cmdInput" type="text" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false"
       aria-label="输入命令或坐标" placeholder="输入命令或坐标，如 LINE、0,0、@20<90">
     <button id="cmdSubmit" type="button" aria-label="执行命令" title="执行（Enter）">↵</button>
   </div>
+  <div id="cmdKeyboard" role="group" aria-label="命令行专用键盘"></div>
   <div id="tabs">
     <div class="tab on" data-p="draw">绘图</div>
     <div class="tab" data-p="edit">修改</div>
@@ -322,7 +335,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="KB">呼出键盘</div>
     <div class="cbtn" data-c="HELP">帮助</div>
     <div class="sep"></div>
-    <div class="hint">设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机可用“呼出键盘”输入。</div>
+    <div class="hint">设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机点击命令行可使用专用键盘。</div>
   </div>
 
   <div class="page" id="p-file">
@@ -2804,65 +2817,63 @@ document.getElementById('mIn').addEventListener('click',function(e){
   document.getElementById('mIn').querySelector('[data-a="ok"]').style.display='';
 });
 
-/* ============ 屏幕键盘 ============ */
-var kbRows=[
- ['7','8','9','⌫'],
- ['4','5','6','-'],
- ['1','2','3','+'],
- ['0','.','00','确定'],
- ['@',',','<','方向','取消'],
- ['90','180','270']
+/* ============ 命令行专用键盘 ============ */
+var commandKeyRows=[
+ ['L','C','R','E','U','⌫'],
+ ['0','1','2','3','4','5','6','7','8','9'],
+ ['@',',','<','+','-','SPACE']
 ];
-function buildKB(){
-  var k=document.getElementById('kb');if(!k)return;
-  k.innerHTML='';
-  kbRows.forEach(function(r){var row=document.createElement('div');row.className='krow';
-    r.forEach(function(t){var d=document.createElement('div');d.className='key';
-      if('+-.⌫确定取消方向'.indexOf(t)>=0)d.className+=' fn';
-      if(t==='确定')d.className+=' act';
-      if(t==='方向')d.className+=' acc';
-      d.textContent=t;d.onclick=function(){keyTap(t);};row.appendChild(d);});
-    k.appendChild(row);});
+function buildCmdKeyboard(){
+  var keyboard=document.getElementById('cmdKeyboard');if(!keyboard)return;
+  keyboard.innerHTML='';
+  commandKeyRows.forEach(function(keys){
+    var row=document.createElement('div');row.className='cmd-key-row';
+    keys.forEach(function(key){
+      var button=document.createElement('button');button.type='button';button.className='cmd-key';
+      if(key==='⌫'||key==='SPACE')button.className+=' fn';
+      button.textContent=key==='SPACE'?'空格':key;
+      button.setAttribute('aria-label',key==='⌫'?'删除前一字符':key==='SPACE'?'空格':key);
+      button.addEventListener('pointerdown',function(e){e.preventDefault();});
+      button.addEventListener('click',function(){commandKeyTap(key);});
+      row.appendChild(button);
+    });
+    keyboard.appendChild(row);
+  });
+  var actions=document.createElement('div');actions.className='cmd-key-row';
+  [['清空','clear'],['收起','close'],['↵','submit']].forEach(function(item){
+    var button=document.createElement('button');button.type='button';
+    button.className='cmd-key fn'+(item[1]==='submit'?' act':'');
+    button.textContent=item[0];button.setAttribute('aria-label',item[1]==='submit'?'执行命令':item[0]);
+    button.addEventListener('pointerdown',function(e){e.preventDefault();});
+    button.addEventListener('click',function(){
+      var input=document.getElementById('cmdInput');
+      if(item[1]==='clear'){input.value='';input.focus();}
+      else if(item[1]==='close'){setCommandKeyboard(false);input.blur();}
+      else{submitCommandLine();input.focus();}
+    });
+    actions.appendChild(button);
+  });
+  keyboard.appendChild(actions);
 }
-function keyTap(t){
-  var active=document.activeElement;
-  var modalInput=mIn.classList.contains('on')?
-    (document.getElementById('inV')||document.querySelector('#mIn.on .inp')):null;
-  var v=modalInput||
-    (active&&active.tagName==='INPUT'?active:null)||
-    document.getElementById('cmdInput')||document.querySelector('.page.on .inp');
-  if(!v){toast('没有可输入的位置');return;}
-  var s=v.value||'',p=v.selectionStart==null?s.length:v.selectionStart;
-  if(t==='⌫'){v.value=s.slice(0,p-1)+s.slice(p);}
-  else if(t==='确定'){
-    if(v.id==='cmdInput'){submitCommandLine();v.focus();return;}
-    kbHide();if(inCb&&mIn.classList.contains('on'))inCb(v.value);mIn.classList.remove('on');
-  }
-  else if(t==='取消'){
-    kbHide();
-    if(v.id==='cmdInput'&&cmd){
-      v.value='';
-      if(cmd.n==='COORDQUERY')finishCoordinateQuery();else finish('已取消');
-    }
-    else mIn.classList.remove('on');
-  }
-  else if(t==='方向'){chooseDir(v);return;}
-  else if((t==='90'||t==='180'||t==='270')&&cmd&&cmd.pts.length&&(cmd.n==='LINE'||cmd.n==='PLINE')){
-    var last=cmd.pts[cmd.pts.length-1],len=parseFloat(v.value);
-    if(!(len>0)){toast('先输入大于 0 的长度');return;}
-    step(polar(last,len,parseFloat(t)));v.value='';v.focus();return;
-  }
-  else if(/^\d+$/.test(t)){v.value=s.slice(0,p)+t+s.slice(p);}
-  else if('+-.@,<'.indexOf(t)>=0){v.value=s.slice(0,p)+t+s.slice(p);}
-  v.focus();
+function setCommandKeyboard(open){
+  var bottom=document.getElementById('bottom');
+  bottom.classList.toggle('command-keyboard-open',!!open);
+  syncOffsets();
 }
-function chooseDir(v){var dirs=[['0° →右',0],['90° ↑上',90],['180° ←左',180],['270° ↓下',270]];
-  askOpt('选择方向',dirs,function(d){
-    var L=parseFloat(v.value)||0;
-    if(cmd&&cmd.pts.length&&(cmd.n==='LINE'||cmd.n==='PLINE')){
-      var last=cmd.pts[cmd.pts.length-1],q=polar(last,L,d);
-      kbHide();mIn.classList.remove('on');tap(q);}
-    else{v.value=v.value.replace(/[^\d.\-]/g,'')+'@'+d;}});
+function commandKeyTap(key){
+  var input=document.getElementById('cmdInput'),value=input.value||'';
+  var start=input.selectionStart==null?value.length:input.selectionStart;
+  var end=input.selectionEnd==null?start:input.selectionEnd;
+  if(key==='⌫'){
+    if(start===end&&start>0)start--;
+    input.value=value.slice(0,start)+value.slice(end);
+  }else{
+    var text=key==='SPACE'?' ':key;
+    input.value=value.slice(0,start)+text+value.slice(end);
+    start+=text.length;
+  }
+  input.focus();
+  input.setSelectionRange(start,start);
 }
 function askOpt(title,items,cb){
   document.getElementById('inT').textContent=title;
@@ -2872,12 +2883,7 @@ function askOpt(title,items,cb){
     d.onclick=function(){mIn.classList.remove('on');cb(it[1]);};w.appendChild(d);});
   mIn.classList.add('on');inCb=null;
 }
-function kbShow(){var k=document.getElementById('kb');if(!k)return;
-  buildKB();k.style.display='block';document.getElementById('bottom').style.display='none';
-  if(!mIn.classList.contains('on'))document.getElementById('cmdInput').focus();
-  syncOffsets();}
-function kbHide(){var k=document.getElementById('kb');if(k)k.style.display='none';
-  document.getElementById('bottom').style.display='';syncOffsets();}
+function kbShow(){document.getElementById('cmdInput').focus();}
 
 /* ============ 图层面板 ============ */
 function renderLayers(){
@@ -3889,8 +3895,8 @@ function syncViewbar(){
 function isMobile(){return /Android|iPhone|iPad|iPod|Mobile|Silk/i.test(navigator.userAgent||'')||('ontouchstart' in window&&navigator.maxTouchPoints>1);}
 var sideBox=document.getElementById('side');
 function syncOffsets(){
-  var kb=document.getElementById('kb'),bt=document.getElementById('bottom');
-  var h=(kb&&kb.style.display==='block'?kb.offsetHeight:0)||(bt?bt.offsetHeight:0)||180;
+  var bt=document.getElementById('bottom');
+  var h=(bt?bt.offsetHeight:0)||180;
   document.documentElement.style.setProperty('--toff',h+'px');
   document.documentElement.style.setProperty('--hoff',(document.getElementById('top').offsetHeight||44)+'px');
   /* 画布几何一律由 CSS 决定，此处不再改动 bottom，避免命中共用基准被破坏 */
@@ -3899,6 +3905,7 @@ function applyLayout(){
   var m=isMobile(),narrow=m&&(innerWidth<760||innerHeight<560);
   document.body.classList.toggle('mobile',m);
   document.body.classList.toggle('narrow',narrow);
+  document.getElementById('cmdInput').readOnly=m;
   if(!narrow)sideBox.classList.remove('open');
   syncViewbar();
   syncOffsets();fit();
@@ -4454,7 +4461,16 @@ function submitCommandLine(){
   doCmdLine(value);
 }
 document.getElementById('cmdSubmit').onclick=submitCommandLine;
-document.getElementById('cmdInput').addEventListener('keydown',function(e){
+var commandInput=document.getElementById('cmdInput');
+commandInput.addEventListener('focus',function(){setCommandKeyboard(true);});
+commandInput.addEventListener('pointerdown',function(){setCommandKeyboard(true);});
+commandInput.addEventListener('blur',function(){
+  setTimeout(function(){
+    var keyboard=document.getElementById('cmdKeyboard');
+    if(document.activeElement!==commandInput&&!keyboard.contains(document.activeElement))setCommandKeyboard(false);
+  },0);
+});
+commandInput.addEventListener('keydown',function(e){
   if(e.key==='Enter'){e.preventDefault();submitCommandLine();}
 });
 function showHelp(){
@@ -4469,7 +4485,7 @@ function showHelp(){
    '【实用】测距离、求交点（自动打点）、定距分点。\n\n'+
    '【小技巧】\n· 开「正交」只能横平竖直；开「连续」可一笔接一笔画折线。\n'+
    '· 画图前先点左侧图层切换层；点色块改颜色，再点可隐藏图层。\n'+
-   '· 设置页「呼出键盘」是不用系统输入法的专用键盘，输完按确定。\n'+
+   '· 手机点命令行会显示专用键盘，不会呼出系统输入法；字母、数字和坐标符号均可输入。\n'+
    '· 文件页可存到本机、导出 DXF/SVG，DXF 可直接丢进网页 CAM 出刀路。\n'+
    '当前版本：v1.2　对象数 '+S.objs.length;
   alertMsg('使用帮助',t);
@@ -4503,7 +4519,7 @@ document.addEventListener('keydown',function(e){
 });
 
 /* ============ 启动 ============ */
-buildKB();renderLayers();load();applyFontSize();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
+buildCmdKeyboard();renderLayers();load();applyFontSize();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
 </script>
 </body>
 </html>
