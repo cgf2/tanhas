@@ -203,6 +203,8 @@ body.narrow .view-tool{width:38px;height:38px;border-radius:11px;}
   font-family:ui-monospace,Menlo,Consolas,monospace;pointer-events:none;white-space:nowrap;}
 body.mobile #coord{display:block;top:calc(var(--hoff) + 5px);}
 body.panning #cv{cursor:grabbing;}
+#camSimInfo{font-size:12px;color:var(--acc);padding:2px 0;}
+#camB input[type=text],#camB select{max-width:100%;}
 </style>
 </head>
 <body>
@@ -265,6 +267,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="tab on" data-p="draw">绘图</div>
     <div class="tab" data-p="edit">修改</div>
     <div class="tab" data-p="view">标注</div>
+    <div class="tab" data-p="cam">CAM</div>
     <div class="tab" data-p="set">设置</div>
     <div class="tab" data-p="file">文件</div>
   </div>
@@ -299,6 +302,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="LENGTHEN">改长度</div>
     <div class="cbtn" data-c="BREAK">打断</div>
     <div class="cbtn" data-c="JOIN">合并</div>
+    <div class="cbtn g" data-c="CONTOUR">轮廓线</div>
     <div class="cbtn" data-c="FILLET">圆角</div>
     <div class="cbtn" data-c="CHAMFER">倒角</div>
     <div class="cbtn" data-c="EXTEND">延伸</div>
@@ -321,6 +325,16 @@ body.panning #cv{cursor:grabbing;}
     <div class="hint">标注工具会自动切换到“标注设置”指定的图层。圆自动标直径，圆弧标半径，直线段标长度；两条 LINE 直线对象自动判断标间距或夹角，点击数值可驱动修改。</div>
   </div>
 
+  <div class="page" id="p-cam">
+    <div class="cbtn g" data-c="CAM_POCKET">平面铣</div>
+    <div class="cbtn g" data-c="CAM_CONTOUR">轮廓铣</div>
+    <div class="cbtn" data-c="CAM_STOCK">毛坯层</div>
+    <div class="sep"></div>
+    <div class="cbtn" data-c="CAM_SIM">刀路模拟</div>
+    <div class="cbtn" data-c="CAM_EXPORT">导出G代码</div>
+    <div class="cbtn w" data-c="CAM_CLEAR">删除刀路</div>
+    <div class="hint">平面铣：拾取封闭区域（先选外框，再选内部岛屿），按行切生成刀路。轮廓铣：优先使用「毛坯」图层轮廓，没有则用拾取图形。刀具只需填直径，参数优先用系统推荐；刀路生成在「刀路」图层，可像普通多段线一样拖拽编辑。</div>
+  </div>
   <div class="page" id="p-set">
     <div class="cbtn" data-c="SETUNIT">单位</div>
     <div class="cbtn" data-c="SETPREC">小数位</div>
@@ -335,7 +349,8 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="KB">呼出键盘</div>
     <div class="cbtn" data-c="HELP">帮助</div>
     <div class="sep"></div>
-    <div class="hint">设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机点击命令行可使用专用键盘。</div>
+    <div class="hint">CAM：加工前先画好图形；点「毛坯层」可在「毛坯」图层画轮廓供轮廓铣优先使用。生成刀路后可用「刀路模拟」回放，用「导出G代码」输出发那科格式 .nc 文件。
+设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机点击命令行可使用专用键盘。</div>
   </div>
 
   <div class="page" id="p-file">
@@ -386,6 +401,17 @@ body.panning #cv{cursor:grabbing;}
   </div>
 </div>
 <!-- 坐标点集合 -->
+<div class="mask" id="mCam">
+  <div class="dlg">
+    <h3 id="camT">CAM</h3>
+    <div class="body" id="camB"></div>
+    <div class="foot">
+      <button class="tbtn" id="camCancel" type="button">关闭</button>
+      <button class="tbtn" id="camBack" type="button">返回拾取</button>
+      <button class="tbtn on" id="camOk" type="button">确定</button>
+    </div>
+  </div>
+</div>
 <div class="mask" id="mCoord">
   <div class="dlg">
     <h3>坐标点集合</h3>
@@ -407,6 +433,977 @@ body.panning #cv{cursor:grabbing;}
 </div>
 
 <script>
+/* ===== CAM 模块（平面铣 / 轮廓铣 / 刀路模拟 / 发那科 G代码） ===== */
+/* ============ CAM：平面铣 / 轮廓铣 / 刀路模拟 / 发那科 G代码 ============ */
+var CAMLAYER='刀路', CAMSTOCK='毛坯';
+function camToolD(){var d=Number(CFG.cam&&CFG.cam.toolD);return d>0?d:6;}
+function camEnsureLayers(){
+  if(!LAYERS.some(function(l){return l.n===CAMLAYER;}))
+    LAYERS.push({n:CAMLAYER,c:'#ff4fd8',lt:'solid',h:false,l:false});
+  if(!LAYERS.some(function(l){return l.n===CAMSTOCK;}))
+    LAYERS.push({n:CAMSTOCK,c:'#7a8cff',lt:'dash',h:false,l:false});
+  renderLayers();save();
+}
+function camPts(o){
+  if(!o)return null;
+  if(o.t==='LINE'&&o.pts&&o.pts.length>=2)return o.pts.map(function(p){return {x:Number(p.x),y:Number(p.y)};});
+  if(o.t==='PLINE'&&o.pts&&o.pts.length>=2)return o.pts.map(function(p){return {x:Number(p.x),y:Number(p.y)};});
+  if(o.t==='RECT'&&o.pts&&o.pts.length>=2){var a=o.pts[0],b=o.pts[1];
+    return [{x:a.x,y:a.y},{x:b.x,y:a.y},{x:b.x,y:b.y},{x:a.x,y:b.y}];}
+  if((o.t==='CIRCLE'||o.t==='ARC')&&o.c&&o.r){
+    var seg=(o.t==='CIRCLE')?72:24,out=[],a0=Number(o.start)||0,sw=Number(o.sweep)||360;
+    for(var i=0;i<=seg;i++){var a=(o.t==='CIRCLE')?a0+sw*i/seg:(i===seg?a0+sw:a0+sw*i/seg);
+      out.push({x:o.c.x+o.r*Math.cos(a*Math.PI/180),y:o.c.y+o.r*Math.sin(a*Math.PI/180)});}
+    if(o.t==='CIRCLE')out.pop();
+    return out;}
+  return null;
+}
+function camArea(p){var a=0;for(var i=0,n=p.length;i<n;i++){var q=p[(i+1)%n];a+=p[i].x*q.y-q.x*p[i].y;}return a/2;}
+function camPolyLen(p){var L=0;for(var i=1;i<p.length;i++)L+=Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y);return L;}
+/* 统一折线：去重点、去重复尾点；闭合多边形统一逆时针、首点不重复 */
+function camNorm(pts,close){
+  var p=[];
+  for(var i=0;i<pts.length;i++){var q={x:Number(pts[i].x),y:Number(pts[i].y)};
+    if(!p.length||Math.hypot(q.x-p[p.length-1].x,q.y-p[p.length-1].y)>1e-9)p.push(q);}
+  if(p.length>1&&Math.hypot(p[0].x-p[p.length-1].x,p[0].y-p[p.length-1].y)<1e-9){
+    p.pop();close=true;}
+  if(close&&p.length>=3&&camArea(p)<0)p.reverse();
+  return {pts:p,close:!!close};
+}
+function camSegInt(a,b,c,d){
+  var d1={x:b.x-a.x,y:b.y-a.y},d2={x:d.x-c.x,y:d.y-c.y};
+  var cr=d1.x*d2.y-d1.y*d2.x;
+  if(Math.abs(cr)<1e-12)return null;
+  var t=((c.x-a.x)*d2.y-(c.y-a.y)*d2.x)/cr,u=((c.x-a.x)*d1.y-(c.y-a.y)*d1.x)/cr;
+  if(t<-1e-9||t>1+1e-9||u<-1e-9||u>1+1e-9)return null;
+  return {x:a.x+t*d1.x,y:a.y+t*d1.y};
+}
+/* 点是否落在多边形边上（含顶点），tol 为容差 */
+function camOnPolyEdge(pt,poly,tol){
+  var t=tol||0;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var a=poly[i],b=poly[j];
+    if(camSegInt(pt,{x:pt.x+1,y:pt.y},a,b)||camSegInt(pt,{x:pt.x-1e-6,y:pt.y},a,b))return true;
+    var L=Math.hypot(b.x-a.x,b.y-a.y);
+    if(L<1e-12){if(Math.hypot(pt.x-a.x,pt.y-a.y)<=t)return true;continue;}
+    var u=((pt.x-a.x)*(b.x-a.x)+(pt.y-a.y)*(b.y-a.y))/(L*L);
+    if(u>=-1e-9&&u<=1+1e-9&&Math.hypot(pt.x-(a.x+u*(b.x-a.x)),pt.y-(a.y+u*(b.y-a.y)))<=t)return true;
+  }
+  return false;
+}
+function camInside(pt,poly){
+  var b=false;
+  for(var i=0,j=poly.length-1;i<poly.length;j=i++){
+    var a=poly[i],c=poly[j];
+    if(((a.y>pt.y)!==(c.y>pt.y))&&(pt.x<(c.x-a.x)*(pt.y-a.y)/(c.y-a.y)+a.x))b=!b;}
+  return b;
+}
+function camShrink(poly,d){
+  var n=poly.length,out=[],sgn=camArea(poly)>0?1:-1;
+  for(var i=0;i<n;i++){
+    var p=poly[i],p0=poly[i>0?i-1:n-1],p1=poly[(i+1)%n];
+    var v1={x:p1.x-p.x,y:p1.y-p.y},v0={x:p.x-p0.x,y:p.y-p0.y};
+    var L1=Math.hypot(v1.x,v1.y)||1,L0=Math.hypot(v0.x,v0.y)||1;
+    var nx=(-v1.y/L1)+(-v0.y/L0),ny=(v1.x/L1)+(v0.x/L0),nl=Math.hypot(nx,ny);
+    if(nl<1e-9){nx=-v1.y/L1;ny=v1.x/L1;nl=1;}
+    var d1=Math.min(L0,L1)/(nl||1);
+    if(d1<=1e-9)return null;
+    var dd=d;
+    if(dd>=0)dd=Math.min(dd,d1-1e-9);
+    out.push({x:p.x+nx/nl*dd*sgn,y:p.y+ny/nl*dd*sgn});
+  }
+  return out;
+}
+/* 平面铣：行切刀路（Zig-Zag / 单向），回退时抬到安全高度。岛：camPocket 预处理为裁剪环 */
+function camPocketPath(bound,iso,dir,step,oneWay){
+  var xs=bound.map(function(p){return p.x;}),ys=bound.map(function(p){return p.y;});
+  var minX=Math.min.apply(null,xs),maxX=Math.max.apply(null,xs);
+  var minY=Math.min.apply(null,ys),maxY=Math.max.apply(null,ys);
+  var horiz=(dir==='水平'||dir==='X');
+  var a0=horiz?minY:minX,a1=horiz?maxY:maxX,L=a1-a0;
+  var n=Math.max(1,Math.floor(L/step)+1);
+  var off=(L-step*Math.floor(L/step))/2;
+  var pass=function(p){if(!iso)return true;for(var i=0;i<iso.length;i++)if(camInside(p,iso[i]))return false;return true;};
+  var paths=[],up=false;
+  for(var k=0;k<n;k++){
+    var c=a0+off+k*step,A,B;
+    if(horiz){A={x:minX-1,y:c};B={x:maxX+1,y:c};}else{A={x:c,y:minY-1};B={x:c,y:maxY+1};}
+    var hits=[];
+    for(var i=0;i<bound.length;i++){
+      var q1=bound[i],q2=bound[(i+1)%bound.length],it=camSegInt(A,B,q1,q2);
+      if(it)hits.push(it);
+    }
+    if(iso)iso.forEach(function(r){
+      for(var i=0;i<r.length;i++){
+        var it=camSegInt(A,B,r[i],r[(i+1)%r.length]);
+        if(it)hits.push(it);
+      }});
+    hits.sort(horiz?function(u,v){return u.x-v.x;}:function(u,v){return u.y-v.y;});
+    for(var h=0;h+1<hits.length;h++){
+      var m={x:(hits[h].x+hits[h+1].x)/2,y:(hits[h].y+hits[h+1].y)/2};
+      if(!pass(m))continue;
+      var p1,p2;
+      if(horiz){
+        var x1=Math.min(hits[h].x,hits[h+1].x),x2=Math.max(hits[h].x,hits[h+1].x);
+        if(oneWay&&up){p1={x:x2,y:c};p2={x:x1,y:c};}
+        else{p1={x:x1,y:c};p2={x:x2,y:c};}
+      }else{
+        var y1=Math.min(hits[h].y,hits[h+1].y),y2=Math.max(hits[h].y,hits[h+1].y);
+        if(oneWay&&up){p1={x:c,y:y2};p2={x:c,y:y1};}
+        else{p1={x:c,y:y1};p2={x:c,y:y2};}
+      }
+      paths.push({pts:[p1,p2],open:true});
+    }
+    if(!oneWay)up=!up;
+  }
+  return paths;
+}
+/* 轮廓偏移：等距线 + 自交裁剪；只能处理单环，返回 null 表示失败 */
+function camOffsetRing(poly,d){
+  var n=poly.length,inf=1e7,seg=[];
+  for(var i=0;i<n;i++){
+    var p=poly[i],q=poly[(i+1)%n],vx=q.x-p.x,vy=q.y-p.y,L=Math.hypot(vx,vy)||1e-9;
+    var nx=-vy/L*d,ny=vx/L*d;
+    seg.push({a:{x:p.x+nx,y:p.y+ny},b:{x:q.x+nx,y:q.y+ny},L:L});
+  }
+  var base=0;
+  for(var i=0;i<n;i++){
+    var s=seg[i],kbase=base;
+    var best=null,bestT=Infinity;
+    for(var j=i+1;j<n;j++){
+      var t2=seg[j],it=camSegInt(s.a,s.b,t2.a,t2.b);
+      if(it){
+        var t1=Math.hypot(it.x-s.a.x,it.y-s.a.y)/(s.L||1e-9);
+        if(t1>1e-6&&t1<1-1e-6&&t1<bestT){bestT=t1;best={p:it,seg:j,base:base+seg[j].L};}
+      }
+    }
+    if(best){
+      seg[i]={a:s.a,b:best.p,L:bestT*s.L};
+      seg[best.seg].skip=true;
+      base=kbase+seg[i].L;
+      i--;
+    }else{
+      base+=seg[i].L;
+    }
+  }
+  var out=[];
+  for(var i=0;i<n;i++){
+    if(seg[i].skip)continue;
+    var a=seg[i].a;
+    if(!out.length||Math.hypot(a.x-out[out.length-1].x,a.y-out[out.length-1].y)>1e-9)out.push(a);
+    out.push(seg[i].b);
+  }
+  if(out.length<3)return null;
+  if(Math.hypot(out[0].x-out[out.length-1].x,out[0].y-out[out.length-1].y)<1e-9)out.pop();
+  if(out.length<3)return null;
+  var keep=[];
+  for(var i=0;i<out.length;i++){
+    var p=out[i];
+    if(Math.abs(camArea(out))/camPolyLen(out)<1e-9)continue;
+    keep.push(p);
+  }
+  if(keep.length<3)return null;
+  return keep;
+}
+function camToolPath(poly,d,dir,lead,leadN){
+  var out=camOffsetRing(poly,d);
+  if(!out)return null;
+  if(dir==='逆铣')out.reverse();
+  if(out.length<3)return null;
+  var pts=out.slice();pts.push(out[0]);
+  if(lead==='直线'&&pts.length>=2){
+    var a=pts[0],b=pts[1],vx=b.x-a.x,vy=b.y-a.y,L=Math.hypot(vx,vy)||1;
+    var s={x:-vy/L*leadN,y:vx/L*leadN};
+    pts=[{x:a.x+s.x,y:a.y+s.y}].concat(pts,[{x:pts[pts.length-1].x+s.x,y:pts[pts.length-1].y+s.y}]);
+  }
+  return {pts:pts,open:false};
+}
+function camOpenToolPath(points,dir,lead,leadN){
+  var pts=camNorm(points||[],false).pts;
+  if(pts.length<2)return null;
+  if(dir==='逆铣')pts.reverse();
+  if(lead==='直线'){
+    var a=pts[0],b=pts[1],vx=b.x-a.x,vy=b.y-a.y,L=Math.hypot(vx,vy);
+    if(L>1e-9){var d=Number(leadN)||0;pts.unshift({x:a.x-vx/L*d,y:a.y-vy/L*d});}
+  }
+  return {pts:pts,open:true};
+}
+/* ===== 封闭轮廓校验：端点贴合 + 自交 + 面积 + 缺口提示 ===== */
+var CAM_GAP_TOL=1e-6;            /* 判定“端点接上”的容差（图形单位，mm） */
+function camCloseGap(o){         /* 开放多段线首尾的实际间隙；已闭合返回 0 */
+  if(!o||o.t!=='PLINE'||!o.pts||o.pts.length<2)return null;
+  if(o.close)return 0;
+  var a=o.pts[0],b=o.pts[o.pts.length-1];
+  return Math.hypot(a.x-b.x,a.y-b.y);
+}
+function camSelfIntCount(pts){   /* 非相邻边的真实相交次数（T 型交点会被计为 2，统一按 2 归一） */
+  var n=pts.length,c=0;
+  for(var i=0;i<n;i++)for(var j=i+1;j<n;j++){
+    if(i===j||(i+1)%n===j||(j+1)%n===i)continue;
+    var hit=camSegInt(pts[i],pts[(i+1)%n],pts[j],pts[(j+1)%n]);
+    if(hit)c+=2;
+  }
+  return c;
+}
+function camValidPoly(pts,close){/* 点数、面积、自交检查 */
+  var n=camNorm(pts||[],close);
+  if(n.pts.length<3)return {ok:false,reason:'顶点少于 3 个'};
+  if(Math.abs(camArea(n.pts))<1e-9)return {ok:false,reason:'面积为零（退化为一条线）'};
+  if(camSelfIntCount(n.pts)>0)return {ok:false,reason:'轮廓有自交'};
+  return {ok:true,pts:n.pts};
+}
+/* 统一的封闭判定：RECT/CIRCLE 天然闭合；PLINE 必须勾“闭合”且首尾贴合、无自交 */
+function camClosedCheck(o){
+  if(!o)return {ok:false,reason:'无图形'};
+  if(o.t==='RECT'){
+    if(!o.pts||o.pts.length<2)return {ok:false,reason:'矩形数据不完整'};
+    var a=o.pts[0],b=o.pts[1];
+    if(Math.abs(a.x-b.x)<1e-9||Math.abs(a.y-b.y)<1e-9)return {ok:false,reason:'矩形面积为 0'};
+    return {ok:true,pts:[{x:a.x,y:a.y},{x:b.x,y:a.y},{x:b.x,y:b.y},{x:a.x,y:b.y}]};
+  }
+  if(o.t==='CIRCLE'&&o.c&&o.r&&o.r>1e-9){
+    var seg=72,out=[],a0=Number(o.start)||0,sw=Number(o.sweep)||360;
+    for(var i=0;i<seg;i++){var ang=a0+sw*i/seg;out.push({x:o.c.x+o.r*Math.cos(ang*Math.PI/180),y:o.c.y+o.r*Math.sin(ang*Math.PI/180)});}
+    return {ok:true,pts:out};
+  }
+  if(o.t==='PLINE'&&o.pts&&o.pts.length>=2){
+    var gap=camCloseGap(o);
+    if(gap===null)return {ok:false,reason:'不是多段线'};
+    if(gap>CAM_GAP_TOL)
+      return {ok:false,reason:'多段线未闭合（首尾缺口 '+gap.toFixed(3)+' mm，请勾选「闭合」或用「修剪/延伸」+「合并」接上）'};
+    var v=camValidPoly(o.pts,true);
+    if(!v.ok)return {ok:false,reason:'多段线'+v.reason};
+    return {ok:true,pts:v.pts};
+  }
+  return {ok:false,reason:'该图形类型不能作为封闭轮廓'};
+}
+/* ===== 多对象拼成的封闭轮廓：直线/圆弧/开放多段线按端点链式相接成环 ===== */
+var CAM_CHAIN_TOL_VALUE=1e-6;
+Object.defineProperty(window,'CAM_CHAIN_TOL',{get:function(){return CAM_CHAIN_TOL_VALUE;},set:function(v){CAM_CHAIN_TOL_VALUE=v;},configurable:true});          /* 端点“接上”的容差（mm） */
+var CAM_CHAIN_MAX=400;           /* 单个轮廓最多参与的段数，防止误选整张图 */
+function camChainKey(p){return Math.round(p.x/CAM_CHAIN_TOL)+','+Math.round(p.y/CAM_CHAIN_TOL);}
+function camSegList(o){          /* 取对象的边线段集合；返回 null 表示类型不参与拼接 */
+  if(o.t==='LINE'&&o.pts&&o.pts.length>=2)return [[o.pts[0],o.pts[1]]];
+  if((o.t==='ARC'||o.t==='CIRCLE')&&o.c&&o.r){
+    var a0=Number(o.start)||0,sw=Number(o.sweep)||360;
+    var seg=Math.max(8,Math.min(2000,Math.ceil(Math.abs(sw)/5)));
+    var out=[],prev=null;
+    for(var i=0;i<=seg;i++){
+      /* 弧的末点必须是弧的真实端点，不能按步长取整后近似，否则和直线端点差一点接不上 */
+      var a=(i===seg)?(o.t==='CIRCLE'?a0:a0+sw):a0+sw*i/seg;
+      var q={x:o.c.x+o.r*Math.cos(a*Math.PI/180),y:o.c.y+o.r*Math.sin(a*Math.PI/180)};
+      if(prev)out.push([prev,q]);
+      prev=q;
+    }
+    return out;
+  }
+  if(o.t==='PLINE'&&o.pts&&o.pts.length>=2){
+    var n=camNorm(o.pts,!!o.close),segs=[],pp=n.pts,lim=n.close?pp.length:pp.length-1;
+    for(var j=1;j<=lim;j++)segs.push([pp[j-1],pp[j%pp.length]]);
+    return segs;
+  }
+  return null;
+}
+/* 从 seed 出发，沿着端点相接的线段不断延伸；若回到起点且环上段数 >=3，则视为封闭轮廓 */
+function camChainRing(seed,pool){
+  var start={x:seed[0][0].x,y:seed[0][0].y},end={x:seed[seed.length-1][1].x,y:seed[seed.length-1][1].y};
+  var forward=function(){
+    var chain=[seed.slice()],seen={};
+    seen[seed[0][0].x+','+seed[0][0].y]=1;
+    var cursor=end,guard=0;
+    while(guard++<CAM_CHAIN_MAX){
+      var nxt=null;
+      for(var i=0;i<pool.length;i++){
+        var s=pool[i];
+        if(Math.hypot(s[0].x-cursor.x,s[0].y-cursor.y)<tol){
+          var k=s[1].x+','+s[1].y;
+          if(!seen[k]){seen[k]=1;nxt=s;break;}
+        }
+      }
+      if(!nxt)break;
+      chain.push(nxt);
+      if(Math.hypot(nxt[1].x-start.x,nxt[1].y-start.y)<tol){
+        var pts=[];
+        chain.forEach(function(s){pts.push({x:s[0].x,y:s[0].y});});
+        return pts;
+      }
+      cursor=nxt[1];
+    }
+    return null;
+  };
+  var ss0=seed[0],tol=Math.max(CAM_CHAIN_TOL,1e-9,Math.max(Math.abs(ss0[0].x),Math.abs(ss0[0].y),Math.abs(end.x),Math.abs(end.y))*1e-12);
+  var fwd=forward();
+  if(fwd&&fwd.length>=3){
+    var v=camValidPoly(fwd,true);
+    if(v.ok)return v.pts;
+  }
+  /* 反向再试一次：seed 可能处在环的任意位置、方向不定 */
+  var revSeed=seed.slice().reverse().map(function(s){return [s[1],s[0]];});
+  var ssB=revSeed[0],tol=Math.max(CAM_CHAIN_TOL,1e-9,Math.max(Math.abs(ssB[0].x),Math.abs(ssB[0].y),Math.abs(revSeed[revSeed.length-1][1].x),Math.abs(revSeed[revSeed.length-1][1].y))*1e-12);
+  var back=function(){
+    var chain=[revSeed.slice()],seen={};
+    seen[revSeed[0][0].x+','+revSeed[0][0].y]=1;
+    var cursor=revSeed[revSeed.length-1][1],guard=0;
+    while(guard++<CAM_CHAIN_MAX){
+      var nxt=null;
+      for(var i=0;i<pool.length;i++){
+        var s=pool[i];
+        if(Math.hypot(s[0].x-cursor.x,s[0].y-cursor.y)<tol){
+          var k=s[1].x+','+s[1].y;
+          if(!seen[k]){seen[k]=1;nxt=s;break;}
+        }
+      }
+      if(!nxt)break;
+      chain.push(nxt);
+      if(Math.hypot(nxt[1].x-start.x,nxt[1].y-start.y)<tol){
+        var pts=[];
+        chain.forEach(function(s){pts.push({x:s[0].x,y:s[0].y});});
+        return pts;
+      }
+      cursor=nxt[1];
+    }
+    return null;
+  }();
+  if(back&&back.length>=3){
+    var v2=camValidPoly(back,true);
+    if(v2.ok)return v2.pts;
+  }
+  return null;
+}
+/* 以 seedObj 为起点，在同图层可见对象里找闭合环；返回 {pts,members} 或 null */
+function camChainFrom(seedObj){
+  var segs=camSegList(seedObj);
+  if(!segs||!segs.length)return null;
+  var pool=[],seen={};
+  function add(o){
+    if(!camUsable(o)||layerOf(o.layer).h)return;
+    var ls=camSegList(o);
+    if(!ls)return;
+    ls.forEach(function(s){
+      var k=camChainKey(s[0])+'|'+camChainKey(s[1]);
+      if(seen[k])return;
+      seen[k]=1;pool.push(s);
+    });
+  }
+  for(var i=0;i<S.objs.length;i++)add(S.objs[i]);
+  var seedPairs=[segs.slice()];
+  if(segs.length>1){
+    var r=segs.slice().reverse().map(function(s){return [s[1],s[0]];});
+    seedPairs.push(r);
+  }
+  for(var sp=0;sp<seedPairs.length;sp++){
+    var ring=camChainRing(seedPairs[sp],pool);
+    if(ring)return {pts:ring};
+  }
+  return null;
+}
+function camPaths(o,kind){
+  var p=camPts(o);if(!p||p.length<2)return [];
+  var closed=o.t==='RECT'||o.t==='CIRCLE'||(o.t==='PLINE'&&!!o.close);
+  var n=camNorm(p,closed);
+  if(n.pts.length<2)return [];
+  if(kind==='pocket'){
+    var chk=camClosedCheck(o);
+    if(!chk.ok)return [];
+    return [{pts:chk.pts,close:true}];
+  }
+  if(n.close)return [n];
+  return [{pts:n.pts,close:false}];
+}
+/* ---------- 参数推荐 ---------- */
+var CAM_STEEL={name:'钢（中碳）',v:120,f:0.08,ap:3,ae:0.6,hfeed:400,sfeed:250};
+var CAM_ALU={name:'铝合金',v:400,f:0.12,ap:6,ae:0.7,hfeed:800,sfeed:400};
+var CAM_MATS=[CAM_STEEL,CAM_ALU,{name:'不锈钢',v:60,f:0.05,ap:1.5,ae:0.4,hfeed:250,sfeed:150},
+  {name:'铸铁',v:100,f:0.1,ap:3,ae:0.6,hfeed:400,sfeed:250},
+  {name:'铜',v:250,f:0.1,ap:4,ae:0.6,hfeed:600,sfeed:350},
+  {name:'塑料/木板',v:500,f:0.15,ap:6,ae:0.8,hfeed:1000,sfeed:500}];
+function camRecommend(kind,toolD,mat){
+  var rpm=Math.max(1000,Math.round(Number(mat.v)*1000/(Math.PI*Number(toolD))));
+  var feed=Math.max(50,Math.round(rpm*Number(mat.f)));
+  if(kind==='pocket')return {toolD:toolD,safe:5,stepdown:Math.min(mat.ap,toolD*0.5),stepover:Math.round(toolD*mat.ae*100)/100,
+    side:0,spindle:rpm,feed:feed,plunge:Math.round(feed*0.4),hfeed:mat.hfeed,sfeed:mat.sfeed,pattern:'单向'};
+  return {toolD:toolD,safe:5,stepdown:Math.min(mat.ap*1.5,toolD*0.8),stepover:Math.round(toolD*mat.ae*100)/100,
+    side:0,spindle:rpm,feed:feed,plunge:Math.round(feed*0.4),hfeed:mat.hfeed,sfeed:mat.sfeed,pattern:'单向'};
+}
+function camDefaultParams(kind){
+  CFG.cam=CFG.cam||{};
+  var key=CFG.cam.matKey||'钢',toolD=camToolD();
+  var mat=CAM_MATS.filter(function(m){return m.name===key})[0]||CAM_STEEL;
+  var p=camRecommend(kind,toolD,mat);
+  p.mat=mat.name;p.dir='顺铣';p.lead='无';p.leadN=0;p.on=true;p.seq=Number(CFG.cam.seq)||10;p.op=kind;p.depth=5;p.angle=0;
+  return p;
+}
+/* ---------- 刀路生成 ---------- */
+function camGen(kind,regions,params){
+  var toolD=Number(params.toolD),toolR=toolD/2,paths=[],warn=[];
+  if(!(toolR>0))return {paths:[],warn:['刀具直径必须大于 0']};
+  var leadN=Number(params.leadN)||toolD*1.5,side=Number(params.side)||0;
+  regions.forEach(function(r){
+    var polys=camPaths(r.obj,kind);
+    if(!polys.length){warn.push('「'+(r.name||('#'+r.obj.id))+'」不是有效图形，已跳过');return;}
+    if(kind==='pocket'){
+      var cc=camClosedCheck(r.obj);
+      if(!cc.ok){if(!(r.islands||[]).length){warn.push('「'+(r.name||('#'+r.obj.id))+'」不是封闭轮廓，已跳过：'+cc.reason);return;}warn.push('「'+(r.name||('#'+r.obj.id))+'」不是单个封闭图形，按线段拼合外轮廓加工：'+cc.reason);}
+      polys.forEach(function(poly){
+        if(poly.pts.length<3){warn.push('区域 #'+r.obj.id+' 不是封闭区域，已跳过');return;}
+        var bound=camOffsetRing(poly.pts,toolR+side);
+        if(!bound){warn.push('区域 #'+r.obj.id+' 放不下直径 '+toolD+' 的刀，已跳过');return;}
+        var iso=[];
+        (r.islands||[]).forEach(function(isl){
+          if(!isl.close||isl.pts.length<3)return;
+          var ib=camOffsetRing(isl.pts,-toolR-side);
+          if(ib)iso.push(ib);
+          else warn.push('岛屿（#'+isl.id+'）与刀路重叠，已忽略');
+        });
+        var raw=camPocketPath(bound,iso,(params.pattern==='往复'?'往复':'单向'),Number(params.stepover)||toolR*0.6);
+        if(!raw.length){warn.push('区域 #'+r.obj.id+' 未生成刀路（可能已被岛屿填满）');return;}
+        var rot=(Number(params.angle)||0)*Math.PI/180;
+        var L0=bound[0],cc=Math.cos(rot),ss=Math.sin(rot);
+        raw.forEach(function(s,si){
+          var q=s.pts.map(function(p){return {x:p.x,y:p.y};});
+          if(rot)q.forEach(function(p){var dx=p.x-L0.x,dy=p.y-L0.y;p.x=L0.x+dx*cc-dy*ss;p.y=L0.y+dx*ss+dy*cc;});
+          paths.push({pts:q,kind:'pocket',level:1,levels:1,open:true,links:[]});
+        });
+      });
+    }else{
+      polys.forEach(function(poly){
+        var res=camToolPath(poly.pts,-toolR-side,params.dir,params.lead,leadN);
+        if(!res){warn.push('轮廓 #'+r.obj.id+' 相对直径 '+toolD+' 的刀过小或有自交，已跳过');return;}
+        res.kind='contour';res.level=1;res.levels=1;
+        paths.push(res);
+      });
+    }
+  });
+  return {paths:paths,warn:warn};
+}
+function camObjFromPath(p,params){
+  var pts=p.pts.map(function(q){return {x:Number(q.x.toFixed(4)),y:Number(q.y.toFixed(4))};});
+  if(!p.open&&pts.length>1&&Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].y-pts[pts.length-1].y)<1e-6)pts.pop();
+  return newObj('PLINE',{pts:pts,close:false,layer:CAMLAYER,cam:{
+    op:params.op,toolD:Number(params.toolD),side:Number(params.side)||0,
+    stepover:Number(params.stepover)||0,stepdown:Number(params.stepdown)||0,safe:Number(params.safe)||5,
+    spindle:Number(params.spindle)||0,feed:Number(params.feed)||0,plunge:Number(params.plunge)||0,
+    hfeed:Number(params.hfeed)||400,sfeed:Number(params.sfeed)||250,pattern:params.pattern||'单向',
+    lead:params.lead||'无',leadN:Number(params.leadN)||0,dir:params.dir||'顺铣',
+    mat:params.mat||'',seq:Number(params.seq)||10,
+    z:Number(params.z)||0,depth:Number(params.depth)||0,
+    level:p.level||1,levels:p.levels||1}});
+}
+function camCommit(paths,params,msg){
+  if(!paths||!paths.length){toast('没有生成刀路，请检查加工区域和刀具直径');return false;}
+  camEnsureLayers();
+  paths.forEach(function(p){S.objs.push(camObjFromPath(p,params));});
+  push();finish(msg||('已生成 '+paths.length+' 条刀路（图层「'+CAMLAYER+'」，可直接拖拽编辑）'));
+  return true;
+}
+/* ---------- 图形拾取（加工区域 / 轮廓） ---------- */
+function camOpenPicker(kind,params){
+  camEnsureLayers();
+  setCmd('CAMPICK',kind==='pocket'?'平面铣-拾取区域':'轮廓铣-拾取轮廓','');
+  cmd.cam={kind:kind,params:params,picked:[],islands:[],stage:'outer',autoIsl:false,
+    addPicked:function(){syncCamSel();}};
+  camPickHint();
+  draw();cmdline();
+}
+function camPickHint(){
+  var c=cmd&&cmd.cam;if(!c)return;
+  var h=document.querySelector('#p-cam .hint');if(!h)return;
+  if(c.kind==='pocket'&&c.stage==='outer')
+    h.textContent='正在拾取：在加工区域内点一下空白处，自动识别该区域外轮廓（直线拼成的框、修剪过的线段也能识别，无需合并）；按回车进入拾取岛屿';
+  else if(c.kind==='pocket')
+    h.textContent='正在拾取岛屿：点击区域内岛屿轮廓，或框选；没有岛屿直接按回车生成刀路，有岛屿选完再按回车生成';
+  else h.textContent='正在拾取：点选或框选轮廓（优先用「毛坯」图层），选完按回车确认';
+}
+function camUsable(o){
+  return o&&!(o.t==='PLINE'&&o.cam&&o.layer===CAMLAYER)&&o.t!=='POINT'&&o.t!=='TEXT'&&o.t!=='DIM'&&o.t!=='HATCH'&&o.t!=='XLINE';
+}
+function camClosestClosed(p){
+  var best=null,bd=1e9;
+  for(var i=0;i<S.objs.length;i++){
+    var o=S.objs[i];if(!camUsable(o)||layerOf(o.layer).h)continue;
+    if(!camPaths(o,'pocket').length)continue;
+    var pts=camPts(o)||[],d=1e9;
+    for(var j=0;j<pts.length;j++){
+      if(pts.length<3&&j===pts.length-1)break;
+      var a=pts[j],b=pts[(j+1)%pts.length];
+      var u=Math.min(1,Math.max(0,((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)||1)));
+      d=Math.min(d,dist(p,{x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y)}));
+    }
+    if(d<bd){bd=d;best=o;}
+  }
+  return best;
+}
+function camAddPicked(o){
+  var c=cmd&&cmd.cam;if(!c||!camUsable(o))return;
+  if(layerOf(o.layer).h)return;
+  if(c.kind==='pocket'&&c.picked.length===0){
+    var chk=camClosedCheck(o);
+    if(!chk.ok){toast('外轮廓不是封闭轮廓：'+chk.reason);return;}
+  }
+  if(c.picked.indexOf(o)<0)c.picked.push(o);
+  syncCamSel();
+}
+function camPickInfo(){
+  var c=cmd&&cmd.cam;if(!c)return '';
+  if(c.kind==='pocket'&&c.stage==='island'){
+    var op=c.picked[0]||null;
+    var nm=function(o){return (o&&(o.t||'')+(o.t==='LINE'?'线':'')+'#'+o.id)||'';};
+    if(!op)return '未识别到外轮廓，请点区域内部重新拾取';
+    var auto=c.autoIsl?('已自动带入岛屿 '+c.islands.length+' 个'):('已拾取岛屿 '+c.islands.length+' 个');
+    return '外轮廓：'+nm(op)+'；'+auto+'，继续点选/框选岛屿，或直接回车生成刀路';
+  }
+  var n=c.picked.length,s=n+' 个对象';
+  if(c.kind==='pocket'&&n){
+    var outer=c.picked.filter(function(o){return camPaths(o,'pocket').length;});
+    var best=null,ba=-1;
+    outer.forEach(function(o){var a=Math.abs(camArea(camPts(o)));if(a>ba){ba=a;best=o;}});
+    if(best){
+      var isl=c.picked.filter(function(o){
+        return o!==best&&camClosedCheck(o).ok&&camInside((camNorm(camPts(o)||[],true).pts)||[],camPts(best));}).length;
+      s+='（外框 1，自动岛屿 '+isl+'）';
+    }else s+='（无封闭轮廓，请选外框）';
+  }
+  return '已拾取 '+s+'，回车确认';
+}
+function camRegionInfo(o){
+  if(o&&o.layer===CAMLAYER)return null;
+  /* 单个对象直接形成闭环优先；否则尝试由零散直线/圆弧拼成闭环（不要求先合并） */
+  var chk=camClosedCheck(o);
+  if(chk.ok&&chk.pts&&chk.pts.length>=3)return {poly:chk.pts,chain:false};
+  var so=camChainFrom(o);
+  if(so&&so.open===false&&so.pts&&so.pts.length>=3&&Math.abs(camArea(so.pts))>1e-9)return {poly:so.pts,chain:true};
+  return null;
+}
+function camOuterRegion(c){return c&&c.picked&&c.picked[0]?camRegionInfo(c.picked[0]):null;}
+function camPickAt(p){
+  var c=cmd&&cmd.cam;if(!c)return false;
+  if(c.kind==='pocket'&&c.stage==='island')return camPickIslandAt(p);
+  var o=pick(p)||null;
+  if(o&&(!camUsable(o)||layerOf(o.layer).h||(o.t==='PLINE'&&o.cam&&o.layer===CAMLAYER)))o=null;
+  if(o&&!camRegionInfo(o))o=null;
+  /* 点在空白处（或点在线上但未命中可加工轮廓）：自动识别该点所在的最小封闭区域作为外框 */
+  if(!o&&c.kind==='pocket'){
+    var cand=[],skip={};
+    for(var k=0;k<c.picked.length;k++){var po=c.picked[k];if(camRegionInfo(po))skip[po.id]=1;}
+    for(var i2=0;i2<S.objs.length;i2++){
+      var oo=S.objs[i2];
+      if(!camUsable(oo)||layerOf(oo.layer).h||skip[oo.id])continue;
+      var ri=camRegionInfo(oo);if(!ri)continue;
+      if(!camInside(p,ri.poly))continue;
+      cand.push({o:oo,poly:ri.poly,a:Math.abs(camArea(ri.poly))});
+    }
+    if(cand.length){
+      cand.sort(function(x,y){return x.a-y.a;});
+      var outerC=cand[0];
+      if(c.picked.indexOf(outerC.o)<0)c.picked.push(outerC.o);
+      var isl=[];
+      cand.forEach(function(x){
+        if(x===outerC||c.picked.indexOf(x.o)>=0)return;
+        if(!camInside(x.poly[0],outerC.poly)&&!camInside(camNorm(x.poly,true).pts[0],outerC.poly))return;
+        if(camOnPolyEdge(x.poly[0],outerC.poly,1e-6))return;
+        isl.push({o:x.o,poly:x.poly});
+      });
+      c.chainOuter=!!outerC.chain;
+      c.islands=isl.map(function(x){return {o:x.o,poly:x.poly,auto:true};});
+      c.stage='island';
+      syncCamSel();
+      toast('已识别外轮廓（'+(outerC.poly.length>2&&outerC.o.t!='PLINE'&&outerC.o.t!='RECT'&&outerC.o.t!='CIRCLE'?'线段拼合':'单个图形')+'，无需合并），自动带入岛屿 '+isl.length+' 个；可继续点选岛屿，回车生成刀路');
+      camPickHint();cmdline();draw();
+      return true;
+    }
+    toast('此处未找到封闭区域，请点在要加工的轮廓内部（直线端点需相接）');
+    return true;
+  }
+  if(!camUsable(o))return false;
+  camAddPicked(o);
+  if(cmd&&cmd.cam)cmd.cam.addPicked();
+  return true;
+}
+/* 岛屿拾取阶段：点选/框选封闭图形或可拼环的线段，只能取外轮廓内部的图形 */
+function camPickIslandAt(p){
+  var c=cmd&&cmd.cam;
+  var outerR=camOuterRegion(c);
+  if(!outerR){c.picked=[];c.islands=[];c.stage='outer';camPickHint();toast('外轮廓丢失，请重新点选区域');return true;}
+  var o=pick(p)||null;
+  if(o&&(!camUsable(o)||layerOf(o.layer).h||(o.t==='PLINE'&&o.cam&&o.layer===CAMLAYER)))o=null;
+  if(o){
+    var ri=camRegionInfo(o);
+    if(!ri){toast('该图形不是封闭轮廓，请选择封闭图形或首尾相接的线段');return true;}
+    if(!camInside(ri.poly[0],outerR.poly)){toast('该图形在外轮廓之外，不能作为岛屿');return true;}
+    if(camInside(ri.poly[0],outerR.poly)===false)return true;
+    if(c.islands.some(function(x){return x.o===o;})){toast('该岛屿已拾取');return true;}
+    c.islands.push({o:o,poly:ri.poly,auto:false});
+    syncCamSel();camPickHint();cmdline();draw();
+    toast('已拾取岛屿 '+c.islands.length+' 个，继续点选或回车生成刀路');
+    return true;
+  }
+  toast('未拾取到岛屿，请点击岛屿轮廓；没有岛屿可直接回车生成刀路');
+  return true;
+}
+function camSelWinIsland(selected){
+  var c=cmd&&cmd.cam;if(!c)return;
+  var outerR=camOuterRegion(c);
+  (selected||[]).forEach(function(o){
+    if(!camUsable(o)||layerOf(o.layer).h||c.islands.some(function(x){return x.o===o;}))return;
+    var ri=camRegionInfo(o);if(!ri)return;
+    if(!outerR||camInside(ri.poly[0],outerR.poly))c.islands.push({o:o,poly:ri.poly,auto:false});
+  });
+  syncCamSel();camPickHint();cmdline();draw();
+}
+function syncCamSel(){
+  var c=cmd&&cmd.cam;if(!c)return;
+  S.sel=c.picked.slice();
+  for(var i=S.sel.length-1;i>=0;i--)if(c.picked.indexOf(S.sel[i])<0)S.sel.splice(i,1);
+  c.picked.forEach(function(o){if(S.sel.indexOf(o)<0)S.sel.push(o);});
+  view.showSel=true;
+  var st=document.getElementById('cmdStatus');if(st)st.textContent=camPickInfo();
+  draw();cmdline();
+}
+function __camGenerate(){return camFinishPick.apply(this,arguments);}
+function camSelWin(selected){
+  var c=cmd&&cmd.cam;if(!c)return;
+  c.picked=(selected||[]).filter(function(o){return camUsable(o)&&!layerOf(o.layer).h;});
+  syncCamSel();
+}
+function camFinishPick(){
+  var c=cmd&&cmd.cam;if(!c)return false;
+  syncCamSel();
+  if(c.kind==='pocket'&&c.stage==='outer'){
+    if(!c.picked.length){toast('请先拾取图形：在加工区域内点一下空白处');return false;}
+    var outerR0=camRegionInfo(c.picked[0]);
+    if(!outerR0){var chk0=camClosedCheck(c.picked[0]);toast('外轮廓不是封闭轮廓：'+(chk0.ok?'线段首尾未接成闭环':chk0.reason));c.picked=[];syncCamSel();return false;}
+    c.stage='island';c.autoIsl=false;
+    c.islands=(c.islands||[]).filter(function(x){return x&&x.poly&&x.poly.length>=3&&camInside(x.poly[0],outerR0.poly);});
+    camPickHint();cmdline();draw();
+    toast('已确认外轮廓，请拾取岛屿（无岛屿直接回车生成刀路）');
+    return false;
+  }
+  var kind=c.kind,p=c.params,picked=c.picked.slice(),paths=[],warn=[];
+  if(!picked.length){toast('请先拾取图形');return false;}if(!picked.length){toast('请先拾取图形');return false;}
+  if(kind==='pocket'){
+    var outer=null,regs=[],islands=[];
+    var outerPolyR=camOuterRegion(c);
+    (c.islands||[]).forEach(function(x){if(x&&x.poly&&x.poly.length>=3&&(!outerPolyR||camInside(x.poly[0],outerPolyR.poly)))islands.push(camNorm(x.poly,true));});
+    picked.forEach(function(o){
+      if(o.t==='PLINE'&&o.cam&&o.layer===CAMLAYER)return;
+      if(camPaths(o,'pocket').length){
+        var a=Math.abs(camArea(camPts(o)));
+        if(!outer||a>outer.a)outer={o:o,a:a};
+      }
+    });
+    if(!outer){toast('没有有效的封闭加工区域');return false;}
+    picked.forEach(function(o){
+      if(o===outer.o||o.t==='PLINE'&&o.cam&&o.layer===CAMLAYER)return;
+      var ck=camClosedCheck(o),n=null;
+      if(ck.ok)n=camNorm(ck.pts,true);
+      else{var so=camChainFrom(o);if(so)n=camNorm(so.pts,true);}
+      if(n&&n.pts.length>=3&&camInside(n.pts[0],camPts(outer.o)))islands.push(n);
+    });
+    var outerReg=camOuterRegion(c);
+    if(outerReg&&outerReg.chain&&outer.o===c.picked[0])islands=(c.islands||[]).map(function(x){return camNorm(x.poly,true);}).concat(islands);
+    var seenIs={},islands2=[];
+    islands.forEach(function(ip){var k=ip.pts.map(function(q){return q.x.toFixed(3)+','+q.y.toFixed(3);}).join('|');if(!seenIs[k]){seenIs[k]=1;islands2.push(ip);}});
+    islands=islands2;
+    var regs=[{obj:outer.o,name:(outer.o.layer||'')+'#'+outer.o.id,islands:islands}];p.pattern=(p.pattern==='往复')?'往复':'单向';var res=camGen('pocket',regs,p);
+    paths=res.paths;warn=res.warn;p.op='pocket';
+  }else{
+    var stock=picked.filter(function(o){return (o.layer||'')===CAMSTOCK;});
+    var use=stock.length?stock:picked;
+    if(stock.length)warn.push('已优先使用「'+CAMSTOCK+'」图层轮廓 '+stock.length+' 个');
+    else warn.push('「'+CAMSTOCK+'」图层中未拾到轮廓，使用拾取的图形');
+    var objs=use.filter(function(o){return o.t!=='PLINE'||!o.cam||o.layer!==CAMLAYER;});
+    var res2=camGen('contour',objs.map(function(o){return {obj:o,name:(o.layer||'')+'#'+o.id};}),p);
+    paths=res2.paths;warn=warn.concat(res2.warn);p.op='contour';
+  }
+  p.seq=Number(p.seq)||10;CFG.cam=CFG.cam||{};CFG.cam.seq=p.seq;save();
+  var ok=camCommit(paths,p,'');
+  if(warn.length)toast(warn[0]+(warn.length>1?'（等 '+warn.length+' 条提示）':''));
+  return true;
+}
+/* ---------- 参数对话框 ---------- */
+var camDlg={};
+function camOpenDlg(kind){
+  camEnsureLayers();
+  var p=camDefaultParams(kind);
+  camDlg={kind:kind,p:p,tab:0};
+  document.getElementById('camT').textContent=kind==='pocket'?'平面铣（参数推荐）':'轮廓铣（参数推荐）';
+  document.getElementById('camBack').style.display='none';
+  document.getElementById('camOk').style.display='';
+  document.getElementById('camOk').textContent='下一步：拾取';
+  document.getElementById('camOk').onclick=function(){camDlgOk();return false;};
+  camRenderDlg();
+  document.getElementById('mCam').classList.add('on');
+}
+function camRenderDlg(){
+  var p=camDlg.p,kind=camDlg.kind,matNames=CAM_MATS.map(function(m){return m.name;});
+  var h='<div class="opts" style="margin-bottom:6px">'+
+    '<div class="opt'+(camDlg.tab===0?' on':'')+'" data-t="0">推荐参数</div>'+
+    '<div class="opt'+(camDlg.tab===1?' on':'')+'" data-t="1">高级</div></div>';
+  if(camDlg.tab===0){
+    h+='<div class="kv"><span>刀具直径 D（mm）</span><input class="inp" style="width:90px" id="camD" type="text" inputmode="decimal" value="'+p.toolD+'"></div>'+
+      '<div class="kv"><span>材料</span><select class="inp" style="width:120px" id="camMat">'+matNames.map(function(n){return '<option'+(n===p.mat?' selected':'')+'>'+n+'</option>';}).join('')+'</select></div>'+
+      '<div class="kv"><span>加工深度 Z（正数）</span><input class="inp" style="width:90px" id="camDepth" type="text" inputmode="decimal" value="'+Math.abs(p.depth||5)+'"></div>'+
+      (kind==='contour'?'<div class="kv"><span>侧边余量</span><input class="inp" style="width:90px" id="camSide" type="text" inputmode="decimal" value="'+p.side+'"></div>':'')+
+      '<div class="kv"><span>顺铣 / 逆铣</span><select class="inp" style="width:100px" id="camDir"><option'+(p.dir==='顺铣'?' selected':'')+'>顺铣</option><option'+(p.dir==='逆铣'?' selected':'')+'>逆铣</option></select></div>'+
+      '<div class="hint">系统推荐：主轴 '+p.spindle+' rpm，进给 '+p.feed+' mm/min，每层 '+p.stepdown+' mm'+(kind==='pocket'?'，步距 '+p.stepover+' mm':'')+'。换直径或材料自动重算。</div>';
+  }else{
+    h+='<div class="kv"><span>每层切深</span><input class="inp" style="width:80px" data-k="stepdown" value="'+p.stepdown+'"></div>'+
+      (kind==='pocket'?'<div class="kv"><span>步距</span><input class="inp" style="width:80px" data-k="stepover" value="'+p.stepover+'"></div>'+
+      '<div class="kv"><span>走刀方式</span><select class="inp" style="width:90px" data-k="pattern"><option'+(p.pattern==='单向'?' selected':'')+'>单向</option><option'+(p.pattern==='往复'?' selected':'')+'>往复</option></select></div>':'')+
+      '<div class="kv"><span>安全高度</span><input class="inp" style="width:80px" data-k="safe" value="'+p.safe+'"></div>'+
+      '<div class="kv"><span>主轴转速 S</span><input class="inp" style="width:80px" data-k="spindle" value="'+p.spindle+'"></div>'+
+      '<div class="kv"><span>切削进给 F</span><input class="inp" style="width:80px" data-k="feed" value="'+p.feed+'"></div>'+
+      '<div class="kv"><span>下刀进给</span><input class="inp" style="width:80px" data-k="plunge" value="'+p.plunge+'"></div>'+
+      (kind==='contour'?'<div class="kv"><span>切入/切出引线</span><select class="inp" style="width:80px" data-k="lead"><option value="无"'+(p.lead==='无'?' selected':'')+'>无</option><option value="直线"'+(p.lead==='直线'?' selected':'')+'>直线</option></select></div>':'')+
+      '<div class="kv"><span>程序号 O</span><input class="inp" style="width:80px" data-k="seq" value="'+p.seq+'"></div>';
+  }
+  h+='<div class="hint" id="camWarn" style="color:var(--danger)"></div>';
+  var b=document.getElementById('camB');b.innerHTML=h;
+  b.querySelectorAll('.opt[data-t]').forEach(function(d){
+    d.onclick=function(){camSaveDlg();camDlg.tab=Number(d.getAttribute('data-t'));camRenderDlg();};});
+  function re(){camSaveDlg();var pp=camDlg.p;
+    var mat=CAM_MATS.filter(function(m){return m.name===pp.mat})[0]||CAM_STEEL;
+    var r=camRecommend(camDlg.kind,Number(pp.toolD)||6,mat);
+    ['stepdown','stepover','spindle','feed','plunge','hfeed','sfeed'].forEach(function(k){pp[k]=r[k];});
+    camRenderDlg();}
+  var d1=document.getElementById('camD');if(d1)d1.onchange=re;
+  var m1=document.getElementById('camMat');if(m1)m1.onchange=re;
+}
+function camSaveDlg(){
+  var p=camDlg.p,b=document.getElementById('camB');
+  function v(id){var e=document.getElementById(id);return e?e.value:null;}
+  if(camDlg.tab===0){
+    if(v('camD')!==null)p.toolD=v('camD');
+    if(v('camMat')!==null)p.mat=v('camMat');
+    if(v('camDepth')!==null)p.depth=Math.abs(Number(v('camDepth'))||0);
+    if(v('camSide')!==null)p.side=Number(v('camSide'))||0;
+    if(v('camDir')!==null)p.dir=v('camDir');
+  }else{
+    b.querySelectorAll('[data-k]').forEach(function(e){
+      var k=e.getAttribute('data-k');
+      p[k]=(e.type==='checkbox')?e.checked:((k==='lead'||k==='pattern')?e.value:Number(e.value)||0);});
+  }
+  CFG.cam=CFG.cam||{};CFG.cam.toolD=p.toolD;CFG.cam.matKey=p.mat;CFG.cam.seq=p.seq;save();
+}
+function camDlgOk(){
+  camSaveDlg();
+  var p=camDlg.p;
+  if(!(Number(p.toolD)>0)){document.getElementById('camWarn').textContent='刀具直径需大于 0';return;}
+  if(!(Number(p.depth)>0)){document.getElementById('camWarn').textContent='加工深度需大于 0';return;}
+  document.getElementById('mCam').classList.remove('on');
+  camOpenPicker(camDlg.kind,p);
+}
+/* ---------- 模拟 / 统计 ---------- */
+function camCollect(){
+  var list=S.objs.filter(function(o){return o.t==='PLINE'&&o.layer===CAMLAYER&&o.cam;});
+  list.sort(function(a,b){return ((a.cam.seq||10)-(b.cam.seq||10))||(a.id-b.id);});
+  return list.map(function(o){
+    var c=o.cam,pts=o.pts.map(function(q){return {x:Number(q.x),y:Number(q.y)};});
+    return {obj:o,pts:pts,toolD:Number(c.toolD)||6,depth:Math.abs(Number(c.depth)||0),
+      stepdown:Number(c.stepdown)||1,seq:Number(c.seq)||10,
+      dirc:(c.op==='pocket'?'平面铣':'轮廓铣'),
+      len:camPolyLen(pts)};
+  });
+}
+var camSim={i:0,step:0,playing:false,timer:null,raf:0,last:0,acc:0,spd:1,paths:null,total:0};
+function camSimStopTimer(){camSim.playing=false;if(camSim.timer)clearTimeout(camSim.timer);camSim.timer=null;
+  if(camSim.raf)cancelAnimationFrame(camSim.raf);camSim.raf=0;}
+function camSimReset(){camSimStopTimer();camSim.i=0;camSim.step=0;camSim.acc=0;camSim.last=0;camSim.paths=null;draw();}
+function camSimInfo(){
+  var ps=camSim.paths||(camSim.paths=camCollect());
+  var done=0,all=0;
+  ps.forEach(function(p,i){
+    var n=Math.max(0,p.pts.length-1);all+=n;
+    if(i<camSim.i)done+=n;else if(i===camSim.i)done+=Math.min(camSim.step,n);
+  });
+  return {ps:ps,done:done,all:all};
+}
+function camSimDrawOverlay(){
+  var ps=camSim.paths;
+  if(!ps||!ps.length)return;
+  var info=camSimInfo(),cur=ps[camSim.i];
+  ctx.save();
+  ctx.lineWidth=Math.max(2.5,(Number((cur||ps[0]).toolD)||6)/view.k*0.6);
+  ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.strokeStyle='rgba(48,163,108,.9)';
+  ps.forEach(function(p,i){
+    var n=p.pts.length-1,upto=(i<camSim.i)?n:((i===camSim.i)?camSim.step:0);
+    if(upto<=0)return;
+    ctx.beginPath();
+    for(var k=0;k<=upto&&k<=n;k++){
+      var q=p.pts[k];if(k===0)ctx.moveTo(cx(q.x),cy(q.y));else ctx.lineTo(cx(q.x),cy(q.y));}
+    ctx.stroke();
+  });
+  if(cur&&camSim.step<=cur.pts.length-1){
+    var q2=cur.pts[Math.min(camSim.step,cur.pts.length-1)];
+    var r=(Number(cur.toolD)||6)/2;
+    ctx.strokeStyle='#f0a020';ctx.fillStyle='rgba(240,160,32,.15)';ctx.lineWidth=1.4;
+    ctx.beginPath();ctx.arc(cx(q2.x),cy(q2.y),r*view.k,0,Math.PI*2);ctx.fill();ctx.stroke();
+    var layers=Math.max(1,Math.ceil(cur.depth/(cur.stepdown||1)));
+    var segLen=Math.max(1,cur.pts.length-1)/layers;
+    var zi=Math.floor(camSim.step/segLen)+1;
+    ctx.fillStyle='#f0a020';ctx.font='11px monospace';ctx.textAlign='center';
+    ctx.fillText('Z-'+Math.min(cur.depth,zi*(cur.stepdown||1)).toFixed(2),cx(q2.x),cy(q2.y)-r*view.k-5);
+  }
+  ctx.restore();
+}
+function camSimNext(){
+  var ps=camSim.paths||(camSim.paths=camCollect());
+  if(!ps.length)return false;
+  var p=ps[camSim.i];if(!p)return false;
+  camSim.step++;
+  if(camSim.step>Math.max(0,p.pts.length-1)){camSim.i++;camSim.step=0;}
+  if(camSim.i>=ps.length){camSim.i=ps.length-1;camSim.step=Math.max(0,ps[camSim.i].pts.length-1);camSim.acc=0;return false;}
+  camSim.acc=0;
+  return true;
+}
+/* 按真实时间推进：requestAnimationFrame 驱动，切到后台标签页暂停、回来按经过的时间补上，不会卡住或跳帧停滞 */
+function camSimFrame(ts){
+  if(!camSim.playing)return;
+  if(document.getElementById('camMask')&&!document.getElementById('camMask').classList.contains('on')){camSimPlay(false);return;}
+  if(!camSim.last)camSim.last=ts;
+  var dt=ts-camSim.last;camSim.last=ts;
+  if(dt>250)dt=250;
+  camSim.acc+=dt*camSim.spd;
+  var stepMs=40,n=0,more=true;
+  while(camSim.acc>=stepMs&&n<200){camSim.acc-=stepMs;more=camSimNext();n++;if(!more)break;}
+  if(n>0){camUpdateSimBar();draw();}
+  if(!more){camSimPlay(false);return;}
+  camSim.raf=requestAnimationFrame(camSimFrame);
+}
+function camSimPlay(play){
+  if(play){
+    if(!camSim.paths||!camSim.paths.length)camSim.paths=camCollect();
+    if(!camSim.paths.length){toast('没有刀路可模拟，请先生成刀路');return;}
+    if(camSim.i>=camSim.paths.length){camSim.i=0;camSim.step=0;}
+    camSimStopTimer();
+    camSim.playing=true;camSim.last=0;camSim.acc=0;
+    camSim.raf=requestAnimationFrame(camSimFrame);
+    if(camSim.i>=camSim.paths.length-1&&camSim.step>=Math.max(0,(camSim.paths[camSim.paths.length-1]||{pts:[]}).pts.length-1)){
+      toast('已在终点，先「重置」再播放');camUpdateSimBar();draw();return;}
+  }else{camSimStopTimer();draw();}
+  var b=document.getElementById('camSimPlayBtn'),s=document.getElementById('camSimStopBtn');
+  if(b){b.classList.toggle('on',!!camSim.playing);b.textContent=camSim.playing?'暂停播放':'播放';}
+  if(s)s.classList.toggle('on',!camSim.playing);
+}
+function camUpdateSimBar(){
+  var e=document.getElementById('camSimInfo');
+  if(!e)return;
+  var info=camSimInfo(),pct=info.all?Math.round(info.done/info.all*100):0;
+  var cur=camSim.paths&&camSim.paths[camSim.i];
+  e.textContent='进度 '+pct+'%'+(cur?('　当前：'+cur.dirc+' D'+cur.toolD):'');
+}
+function camSimDlg(){
+  var ps=camCollect();camSim.paths=ps;camSim.i=0;camSim.step=0;
+  document.getElementById('camT').textContent='2D 刀路模拟';
+  document.getElementById('camBack').style.display='none';
+  document.getElementById('camOk').style.display='none';
+  var est=0;ps.forEach(function(p){est+=p.len*Math.max(1,Math.ceil(p.depth/(p.stepdown||1)))/(Number(p.obj.cam.feed)||300);});
+  document.getElementById('camB').innerHTML=
+    '<div id="camSimInfo"></div>'+
+    '<div class="hint">共 '+ps.length+' 条刀路，估计切削时长约 '+(est*60).toFixed(1)+' 秒（不含快速定位）。绿色为已走刀路，橙色圆为刀具（按直径显示）。</div>'+
+    '<div class="opts" style="margin-top:6px">'+
+    '<div class="opt" id="camSimPlayBtn">▶ 播放</div><div class="opt on" id="camSimStopBtn">⏸ 暂停</div>'+
+    '<div class="opt" id="camSimStepBtn">单步</div><div class="opt" id="camSimResetBtn">重置</div>'+
+    '<div class="opt" id="camSimSpdBtn">速度 1x</div></div>'+
+    '<div class="hint">模拟只回放「'+CAMLAYER+'」图层上的刀路；编辑刀路点后模拟同步变化。</div>';
+  document.getElementById('camSimPlayBtn').onclick=function(){camSimPlay(true);};
+  document.getElementById('camSimStopBtn').onclick=function(){camSimPlay(false);};
+  document.getElementById('camSimStepBtn').onclick=function(){camSimPlay(false);camSimNext();camUpdateSimBar();draw();};
+  document.getElementById('camSimResetBtn').onclick=function(){camSimReset();camUpdateSimBar();};
+  document.getElementById('camSimSpdBtn').onclick=function(){
+    camSim.spd=camSim.spd>=1?(camSim.spd>=4?0.5:camSim.spd*2):1;
+    this.textContent='速度 '+camSim.spd+'x';};
+  document.getElementById('mCam').classList.add('on');
+  camUpdateSimBar();draw();
+}
+/* ---------- 发那科 G代码 ---------- */
+function camGCode(){
+  var ps=camCollect(),L=[],warn=[];
+  if(!ps.length)return {text:'',warn:['没有可输出的刀路，请先生成刀路']};
+  var c0=ps[0].obj.cam||{};
+  var safe=Number(c0.safe);if(!isFinite(safe))safe=5;
+  var S0=Number(c0.spindle)||0,F0=Number(c0.feed)||0,plunge=Number(c0.plunge)||F0||100;
+  var seqNo=Number(c0.seq)||10,N=seqNo;
+  function code(s){L.push('N'+(N++)+' '+s);}
+  L.push('%');L.push('O'+seqNo+' (TIANHAI-CAD CAM)');
+  L.push('(GEN '+new Date().toISOString().replace('T',' ').slice(0,19)+'  UNIT:MM)');
+  code('G21 G90 G94 G17 G40 G49 G80');
+  code('G0 Z'+safe.toFixed(3));
+  if(S0)code('M03 S'+S0);
+  code('M08');
+  var cutS=S0;
+  ps.forEach(function(p){
+    var c=p.obj.cam||{},S1=Number(c.spindle)||S0,F1=Number(c.feed)||F0,oneWay=(c.pattern!=='往复');
+    var layers=Math.max(1,Math.ceil(p.depth/(p.stepdown||1)));
+    if(S1&&S1!==cutS){code('M03 S'+S1);cutS=S1;}
+    for(var z=0;z<layers;z++){
+      var zz=-Math.min(p.depth,(z+1)*(p.stepdown||1));
+      code('G0 Z'+safe.toFixed(3));
+      code('G0 X'+p.pts[0].x.toFixed(3)+' Y'+p.pts[0].y.toFixed(3));
+      code('G1 Z'+zz.toFixed(3)+' F'+plunge.toFixed(0));
+      var rev=false;
+      for(var i=1;i<p.pts.length;i++){
+        var q=p.pts[i];
+        if(p.open&&oneWay&&p.pts[i+1]!==undefined&&Math.hypot(q.x-p.pts[i-1].x,q.y-p.pts[i-1].y)<1e-6){
+          if(rev){code('G0 Z'+safe.toFixed(3));code('G0 X'+q.x.toFixed(3)+' Y'+q.y.toFixed(3));
+            code('G1 Z'+zz.toFixed(3)+' F'+plunge.toFixed(0));rev=false;}
+          else{rev=true;}
+          continue;
+        }
+        code('G1 X'+q.x.toFixed(3)+' Y'+q.y.toFixed(3)+' F'+F1.toFixed(0));
+      }
+    }
+  });
+  code('G0 Z'+safe.toFixed(3));
+  L.push('M09');L.push('M05');L.push('M30');L.push('%');
+  return {text:L.join('\r\n'),warn:warn,count:N-seqNo};
+}
+function camDoExport(){
+  var nameEl=document.getElementById('camName');
+  if(nameEl)CFG.cam.seq=Number(nameEl.value)||10;
+  var r=camGCode();
+  if(!r.text){toast(r.warn[0]||'没有刀路');return;}
+  var name=nameEl&&nameEl.value||'O10';
+  document.getElementById('mCam').classList.remove('on');
+  save();
+  var blob=new Blob([r.text],{type:'text/plain;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='O'+String(name).replace(/[^\w\u4e00-\u9fa5.\-]/g,'_')+'.nc';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
+  toast('已导出发那科 G代码（'+r.count+' 段，G21 毫米）');
+}
+function camExportDlg(){
+  var ps=camCollect();
+  document.getElementById('camT').textContent='导出发那科 G代码';
+  document.getElementById('camOk').style.display='';
+  document.getElementById('camOk').textContent='生成并下载';
+  document.getElementById('camOk').onclick=function(){camDoExport();return false;};
+  document.getElementById('camBack').style.display='none';
+  document.getElementById('camB').innerHTML=
+    '<div class="kv"><span>程序号 O</span><input class="inp" id="camName" style="width:100px" value="'+(((CFG.cam||{}).seq)||10)+'"></div>'+
+    '<div class="hint">将输出 '+ps.length+' 条刀路（图层「'+CAMLAYER+'」，按程序号/生成顺序排序）。<br>发那科常用格式：% / O程序号 / G21 G90 G94 G17 / M03 S / M08 / G0·G1 分层下刀 / M09 M05 M30 / %。<br>坐标系 G54 由机床侧设定，如需多工件偏置请手动在文件头补充。</div>';
+  document.getElementById('mCam').classList.add('on');
+}
+function camInit(){if(typeof camPickRegion==='undefined')window.camPickRegion=function(mode){var c=cmd&&cmd.cam;if(c)c.picking=function(){return mode;};};}
+function camClear(){
+  var objs=S.objs.filter(function(o){return o.t==='PLINE'&&o.layer===CAMLAYER&&o.cam;});
+  if(!objs.length){toast('没有可删除的刀路');return;}
+  if(!confirm('确认删除「'+CAMLAYER+'」图层上的 '+objs.length+' 条刀路？源图形不会被删除。'))return;
+  var ids={};objs.forEach(function(o){ids[o.id]=1;});
+  S.objs=S.objs.filter(function(o){return !ids[o.id];});
+  setSel([]);push();camSimReset();toast('已删除 '+objs.length+' 条刀路');
+}
+document.getElementById('camCancel').onclick=function(){
+  document.getElementById('mCam').classList.remove('on');camSimPlay(false);
+  if(cmd&&cmd.n==='CAMPICK')finish();
+};
+document.querySelectorAll('#p-cam .cbtn').forEach(function(b){
+  b.onclick=function(){runCmd(b.getAttribute('data-c'));};
+});
+
+
 /* ============ 基础 ============ */
 var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),DPR=1;
 function fit(){DPR=Math.min(window.devicePixelRatio||1,2);
@@ -630,7 +1627,8 @@ function selectWindow(x0,y0,x1,y1){
       bb.x1>=box.x0&&bb.x0<=box.x1&&bb.y1>=box.y0&&bb.y0<=box.y1;
     if(hit&&selected.indexOf(o)<0)selected.push(o);
   });
-  selWin=null;setSel(selected);
+  selWin=null;if(cmd&&cmd.n==='CAMPICK'&&cmd.cam&&cmd.cam.kind==='pocket'&&cmd.cam.stage==='island'){camSelWinIsland(selected);return;}
+  selWin=null;if(cmd&&cmd.n==='CAMPICK'){camSelWin(selected);return;}setSel(selected);
 }
 
 /* ============ 绘制 ============ */
@@ -723,7 +1721,8 @@ function drawPreview(){
   else poly(cmd.pts.map(function(p){return view.orth&&cmd.n==='LINE'?{x:p.x,y:p.y}:p;}),false);
   ctx.restore();
 }
-function draw(){
+function draw(){drawOrig();try{camSimDrawOverlay();}catch(__e){}}
+function drawOrig(){
   if(!view.snapOn)SNAPMSG='';
   var cp=document.getElementById('coord');if(cp){var _p=GP||{x:view.cx,y:view.cy};cp.textContent=fmt(_p.x)+' , '+fmt(_p.y)+'  ['+view.k.toFixed(1)+'x]';}
   ctx.setLineDash([]);ctx.clearRect(0,0,W(),H());
@@ -943,15 +1942,15 @@ function insideClosedPolyline(o,p){
   return inside;
 }
 function pick(p){
-  var t=CFG.tol.hit/view.k,best=null,bd=1e9,i,o;
+  var t=CFG.tol.hit/view.k,best=null,bd=1e9,bestInterior=1,i,o;
   for(i=0;i<S.objs.length;i++){o=S.objs[i];if(layerOf(o.layer).h)continue;
-    var d=9999;
+    var d=9999,interior=false;
     if(o.t==='LINE'||o.t==='PLINE'){
       for(var j=0;j<o.pts.length;j++){var a=o.pts[j],b=o.pts[(j+1)%o.pts.length];
         if(o.t==='LINE'&&j===o.pts.length-1)break;
         var u=Math.min(1,Math.max(0,((p.x-a.x)*(b.x-a.x)+(p.y-a.y)*(b.y-a.y))/((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)||1)));
         var q={x:a.x+u*(b.x-a.x),y:a.y+u*(b.y-a.y)};d=Math.min(d,dist(p,q));}
-      if(insideClosedPolyline(o,p))d=0;
+      if(insideClosedPolyline(o,p)){d=0;interior=true;}
     }
     else if(o.t==='CIRCLE'){d=Math.abs(dist(p,o.c)-o.r);}
     else if(o.t==='ARC'){d=ptOnArc(o,p)?Math.abs(dist(p,o.c)-o.r):9999;}
@@ -966,11 +1965,11 @@ function pick(p){
     else if(o.t==='POINT'){d=dist(p,o.p);}
     else if(o.t==='HATCH'){d=hitBox(o.b,p)?0:9999;}
     else if(o.t==='DIM')d=dimHitDistance(o,p);
-    if(d<t&&d<bd){bd=d;best=o;}
+    if(d<t&&(d<bd-1e-9||(Math.abs(d-bd)<=1e-9&&!interior&&bestInterior))){bd=d;best=o;bestInterior=interior;}
   }
   return best;
 }
-function setSel(arr){S.sel=arr.slice();view.showSel=S.sel.length>0;draw();}
+function setSel(arr){if(cmd&&cmd.n==='CAMPICK'&&arr&&arr.length){camAddPicked(arr[0]);cmd.cam.addPicked();return;}S.sel=arr.slice();view.showSel=S.sel.length>0;draw();}
 function selIds(){return S.sel.map(function(o){return o.id;});}
 function byId(id){for(var i=0;i<S.objs.length;i++)if(S.objs[i].id===id)return S.objs[i];return null;}
 function reSel(ids){setSel(ids.map(byId).filter(function(o){return o;}));}
@@ -1048,6 +2047,7 @@ function tap(p){
     }
     return step(p);
   }
+  if(cmd&&cmd.n==='CAMPICK'){if(camPickAt(p))return;}
   if(cmd&&cmd.n!=='SEL')return step(p);
   var label=smartDimensionLabelAt(p),o=pick(p);
   if(!cmd&&label){
@@ -1093,6 +2093,17 @@ function step(p){
     commitCenterline(segments,'已生成角平分线');return;
   }
   if(n==='DIMSMART'){stepSmartDimension(p);return;}
+  if(n==='CONTOUR'){
+    var co=pickAny(p);
+    if(!co){toast('请点在要串成轮廓的线段/圆弧上');return;}
+    if(co.t==='HATCH'||co.t==='DIM'||co.t==='TEXT'){toast('该类型不能参与轮廓线');return;}
+    cmd.sel=(cmd.sel||[]).filter(function(o){return S.objs.indexOf(o)>=0;});
+    if(cmd.sel.indexOf(co)>=0){toast('已选过该对象，请点另一条；按回车合并成轮廓');return;}
+    cmd.sel.push(co);
+    setSel(cmd.sel.slice());
+    cmd.hint='已选 '+cmd.sel.length+' 个元素；继续点选，按回车合并成一个轮廓（Esc 取消）';
+    draw();cmdline();return;
+  }
   if(n==='ANGLELINE'){
     if(!cmd.pts.length){
       cmd.pts.push({x:p.x,y:p.y});
@@ -1511,13 +2522,17 @@ function step(p){
           var c=srcs[c2];
           if(used[c.id]||!c.pts||c.t==='HATCH'||c.t==='DIM')continue;
           var cs=c.pts.slice();
-          if(dist(chain[chain.length-1],cs[0])<1e-6){chain=chain.concat(cs.slice(1));used[c.id]=1;changed=true;}
-          else if(dist(chain[chain.length-1],cs[cs.length-1])<1e-6){chain=chain.concat(cs.slice(0,-1).reverse());used[c.id]=1;changed=true;}
-          else if(dist(chain[0],cs[cs.length-1])<1e-6){chain=cs.concat(chain.slice(1));used[c.id]=1;changed=true;}
-          else if(dist(chain[0],cs[0])<1e-6){chain=cs.slice().reverse().concat(chain.slice(1));used[c.id]=1;changed=true;}
+          if(dist(chain[chain.length-1],cs[0])<1e-3){chain=chain.concat(cs.slice(1));used[c.id]=1;changed=true;}
+          else if(dist(chain[chain.length-1],cs[cs.length-1])<1e-3){chain=chain.concat(cs.slice(0,-1).reverse());used[c.id]=1;changed=true;}
+          else if(dist(chain[0],cs[cs.length-1])<1e-3){chain=cs.concat(chain.slice(1));used[c.id]=1;changed=true;}
+          else if(dist(chain[0],cs[0])<1e-3){chain=cs.slice().reverse().concat(chain.slice(1));used[c.id]=1;changed=true;}
         }
       }
       var closed=(chain.length>3&&dist(chain[0],chain[chain.length-1])<1e-6);
+      if(!closed&&(o.t==='LINE'||o.t==='ARC'||o.t==='PLINE')){
+        var _ch=camChainFrom(o);
+        if(_ch){chain=_ch.pts;closed=true;}
+      }
       var joined=cloneObj([o])[0];joined.t='PLINE';joined.pts=closed?chain.slice(0,-1):chain;joined.close=closed;
       merged.push(joined);
     });
@@ -3993,7 +5008,7 @@ var noSelCmds={};
 document.querySelectorAll('.cbtn').forEach(function(b){
   b.onclick=function(){runCmd(b.getAttribute('data-c'));};
 });
-var KEEPSEL=['SEL','MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP','DIMSMART','CENTERLINE','EXTEND'];
+var KEEPSEL=['CONTOUR','SEL','MOVE','COPY','ROTATE','SCALE','MIRROR','ARRAY','POLARARRAY','OFFSET','CHPROP','JOIN','STRETCH','LENGTHEN','BREAK','MEASURE','DEL','PROP','DIMSMART','CENTERLINE','EXTEND'];
 function centerlineLayerName(){
   var name='中心线',layer=null;
   for(var i=0;i<LAYERS.length;i++)if(LAYERS[i].n===name){layer=LAYERS[i];break;}
@@ -4122,6 +5137,12 @@ function runCmd(n){
     case 'COORDQUERY':setCmd('COORDQUERY','坐标点查询','开启捕捉并点取关键点；空白处和非关键点不会记录；按 Enter 或 Esc 完成');break;
     case 'POINT':setCmd('POINT','定距分点','取两点后按长度分段打点');cmd.div=1;break;
     case 'HATCH':doHatch();break;
+    case 'CAM_POCKET':camOpenDlg('pocket');break;
+    case 'CAM_CONTOUR':camOpenDlg('contour');break;
+    case 'CAM_STOCK':camEnsureLayers();cur=CAMSTOCK;var __e=document.getElementById('curLayer');if(__e)__e.textContent=cur;renderLayers();save();draw();toast('已切换到「毛坯」图层，请绘制毛坯轮廓（轮廓铣优先使用）');break;
+    case 'CAM_SIM':camSimDlg();break;
+    case 'CAM_EXPORT':camExportDlg();break;
+    case 'CAM_CLEAR':camClear();break;
     case 'DIST':setCmd('DIST','测量距离','点第一点');break;
     case 'FIND':setCmd('FIND','求交点','点第一条线');break;
     case 'SEL':setCmd('SEL','选择','点选对象或拖动框选；左→右包含，右→左交叉；Esc 退出');break;
@@ -4152,6 +5173,7 @@ function runCmd(n){
     case 'LENGTHEN':setCmd('LENGTHEN','改长度','点要改长度的线/弧');break;
     case 'BREAK':setCmd('BREAK','打断','点第一个打断点');cmd.b1=null;break;
     case 'JOIN':setCmd('JJ','合并','点第一条线');cmd.sel=[];break;
+    case 'CONTOUR':setCmd('CONTOUR','轮廓线','连续点选元素，回车合并成一个轮廓');cmd.sel=[];setSel([]);break;
     case 'CHPROP':editSelectedProps();break;
     case 'OFFSETPT':setCmd('OFFSETPT','偏移','在要偏移的一侧点一下');break;
     case 'STRETCH2':setCmd('STRETCH2','拉伸','点第二点');break;
@@ -4393,6 +5415,444 @@ function parseCommandPoint(value){
   }
   return {error:'坐标格式：X,Y、@ΔX,ΔY 或 @距离<角度'};
 }
+/* 轮廓线用：临时放宽端点接合容差到 0.001mm，再尝试拼闭合环 */
+function camChainFromLoose(seedObj,only){
+  var segs=camSegList(seedObj);
+  if(!segs||!segs.length)return null;
+  var T=1e-3;
+  function key(p){return Math.round(p.x/T)+','+Math.round(p.y/T);}
+  var pool=[],seen={};
+  var list=only||S.objs;
+  for(var i=0;i<list.length;i++){
+    var o=list[i];
+    if(!camUsable(o)||layerOf(o.layer).h)continue;
+    if(only&&only.indexOf(o)<0)continue;
+    var ls=camSegList(o);
+    if(!ls)continue;
+    /* 直线端点可能正好落在圆弧中间（如半圆顶点、圆角切点），
+       若不把弧从该点断开，链条走到这里就接不上直线，环会断。
+       因此先收集所有“外部节点”，把经过节点的小段在节点处切开。 */
+    var cutPts=[];
+    if(only){
+      for(var ni=0;ni<only.length;ni++){
+        var no=only[ni];
+        if(!camUsable(no)||no===o||layerOf(no.layer).h)continue;
+        if(no.t==='LINE'&&no.pts&&no.pts.length>=2){
+          cutPts.push({x:no.pts[0].x,y:no.pts[0].y});
+          cutPts.push({x:no.pts[1].x,y:no.pts[1].y});
+        }
+      }
+    }
+    ls.forEach(function(sg){
+      var pieces=[sg];
+      for(var ci=0;ci<cutPts.length;ci++){
+        var np=[],cp=cutPts[ci];
+        for(var pi=0;pi<pieces.length;pi++){
+          var s0=pieces[pi][0],s1=pieces[pi][1];
+          if(Math.hypot(cp.x-s0.x,cp.y-s0.y)<T||Math.hypot(cp.x-s1.x,cp.y-s1.y)<T){np.push(pieces[pi]);continue;}
+          /* 点到线段的垂足落在段内且足够近，认为该点在段上 */
+          var dx=s1.x-s0.x,dy=s1.y-s0.y,L2=dx*dx+dy*dy;
+          if(L2<1e-12){np.push(pieces[pi]);continue;}
+          var t=((cp.x-s0.x)*dx+(cp.y-s0.y)*dy)/L2;
+          if(t<=1e-6||t>=1-1e-6){np.push(pieces[pi]);continue;}
+          var px={x:s0.x+t*dx,y:s0.y+t*dy};
+          if(Math.hypot(px.x-cp.x,px.y-cp.y)>T){np.push(pieces[pi]);continue;}
+          np.push([s0,px],[px,s1]);
+        }
+        pieces=np;
+      }
+      pieces.forEach(function(g){
+        /* 键必须区分方向：圆弧拆出的小段里，A→B 与 B→A 都会出现，
+           若键不区分方向，后者会被当成重复段丢掉，圆弧就从中间断开了 */
+        var k=key(g[0])+'>'+key(g[1]);
+        if(seen[k])return;
+        g.o=o;seen[k]=1;pool.push(g);
+      });
+    });
+  }
+  /* 圆弧会被拆成很多小段，第一段未必是环的端点，所以要逐个元素、每段、正反两个方向都试一遍 */
+  /* 种子不局限于 seedObj 自己：用户可能先点直线、也可能先点圆弧，
+     只要环经过 seedObj 的一条边即可，所以把选中元素里经过 seedObj 的候选段都试一遍 */
+  var starts=[],seedKeys={};
+  segs.forEach(function(sg){seedKeys[key(sg[0])+'#'+key(sg[1])]=1;});
+  var cand=(only&&only.length)?only:S.objs;
+  for(var ci=0;ci<cand.length;ci++){
+    var co=cand[ci];
+    if(!camUsable(co)||layerOf(co.layer).h)continue;
+    if(only&&only.indexOf(co)<0)continue;
+    var cs=camSegList(co);if(!cs)continue;
+    for(var s=0;s<cs.length;s++){
+      if(seedKeys[key(cs[s][0])+'#'+key(cs[s][1])]){
+        starts.push([cs[s][0],cs[s][1]]);
+        starts.push([cs[s][1],cs[s][0]]);
+      }
+    }
+  }
+  if(!starts.length){
+    for(var s2=0;s2<segs.length;s2++){
+      starts.push([segs[s2][0],segs[s2][1]]);
+      starts.push([segs[s2][1],segs[s2][0]]);
+    }
+  }
+  /* 段数多的元素（圆弧）的种子排前面：从弧上出发最容易沿端点走完整个环 */
+  starts.sort(function(a,b){
+    var na=0,nb=0;
+    for(var q=0;q<pool.length;q++){
+      if(pool[q][0].x===a[0].x&&pool[q][0].y===a[0].y&&pool[q][1].x===a[1].x&&pool[q][1].y===a[1].y)na++;
+      if(pool[q][0].x===b[0].x&&pool[q][0].y===b[0].y&&pool[q][1].x===b[1].x&&pool[q][1].y===b[1].y)nb++;
+    }
+    return nb-na;
+  });
+  for(var od=0;od<starts.length;od++){
+    var first=starts[od];
+    var _res=chainFrom_(first);
+    if(_res)return _res;
+  }
+  function chainFrom_(first){
+    var T=1e-3;
+    var firstLen=segs.length;
+    var start=first[0],cursor=first[1],chain=[first],used={};
+    /* used 的键必须和上面 pool 去重的 seen 键分开命名，否则两者撞键会把候选段误判为“已用过” */
+    function uk(sg){return 'u#'+key(sg[0])+'>'+key(sg[1]);}
+    used[uk(first)]=1;
+    for(var g=0;g<CAM_CHAIN_MAX;g++){
+      /* 回到起点收口：最后一段就是种子段本身，需要允许它再被用一次 */
+      if(Math.hypot(cursor.x-start.x,cursor.y-start.y)<T&&chain.length>=3){
+        var v0=camValidPoly((function(){var p=[];chain.forEach(function(c){p.push({x:c[0].x,y:c[0].y});});return p;})(),true);
+        if(typeof window!=='undefined'&&window.__DBG)console.log('  前置收口 len='+chain.length+' ok='+v0.ok+' '+v0.reason);
+        if(v0.ok)return v0.pts;
+        break;
+      }
+      var nxt=null,cands=[];
+      for(var j=0;j<pool.length;j++){
+        var sg=pool[j];
+        if(Math.hypot(sg[0].x-cursor.x,sg[0].y-cursor.y)<T){
+          var isSeed=(sg[0].x===first[0].x&&sg[0].y===first[0].y&&sg[1].x===first[1].x&&sg[1].y===first[1].y);
+          if(used[uk(sg)]&&!(chain.length>=3&&isSeed))continue;
+          cands.push(sg);
+        }
+      }
+      /* 圆弧被切成小段后，一个端点可能同时连着「弧上的下一段」和「直线的端点」，
+         优先走还没用过的段，能避免提前拐进直线把环走断 */
+      /* 弧的端点同时接着弧下一段和直线时，先沿弧走完，避免提前拐进直线把环走断 */
+      if(cands.length>1&&chain.length<3){
+        var pSeg=chain[chain.length-1];
+        cands.sort(function(a,b){
+          var sa=(used[uk(a)]?2:0)+(a.o===pSeg.o?0:1);
+          var sb=(used[uk(b)]?2:0)+(b.o===pSeg.o?0:1);
+          return sa-sb;
+        });
+      }
+      if(cands.length)nxt=cands[0];
+      if(!nxt)break;
+      used[uk(nxt)]=1;
+      chain.push(nxt);
+      if(Math.hypot(nxt[1].x-start.x,nxt[1].y-start.y)<T){
+        var pts=[];chain.forEach(function(c){pts.push({x:c[0].x,y:c[0].y});});
+        var v=camValidPoly(pts,true);
+        if(typeof window!=='undefined'&&window.__DBG)console.log('  收口尝试 len='+chain.length+' ok='+v.ok+' reason='+v.reason);
+        if(v.ok)return v.pts;
+        break;
+      }
+      cursor=nxt[1];
+    }
+  }
+  return null;
+}
+/* 轮廓线用：把选中的元素按端点相接串成一条开放折线（容差 1e-3mm），接不成返回 null */
+function camChainOpen(seedObj,only){
+  var segs=camSegList(seedObj);
+  if(!segs||!segs.length)return null;
+  var T=1e-3;
+  function key(p){return Math.round(p.x/T)+','+Math.round(p.y/T);}
+  var pool=[],seen={};
+  for(var i=0;i<only.length;i++){
+    var o=only[i];
+    if(!camUsable(o)||layerOf(o.layer).h)continue;
+    var ls=camSegList(o);
+    if(!ls)continue;
+    var cutPts=[];
+    for(var ni=0;ni<only.length;ni++){
+      var no=only[ni];
+      if(!camUsable(no)||no===o||layerOf(no.layer).h)continue;
+      if(no.t==='LINE'&&no.pts&&no.pts.length>=2){
+        cutPts.push({x:no.pts[0].x,y:no.pts[0].y});
+        cutPts.push({x:no.pts[1].x,y:no.pts[1].y});
+      }
+    }
+    ls.forEach(function(sg){
+      var pieces=[sg];
+      for(var ci=0;ci<cutPts.length;ci++){
+        var np=[],cp=cutPts[ci];
+        for(var pi=0;pi<pieces.length;pi++){
+          var s0=pieces[pi][0],s1=pieces[pi][1];
+          if(Math.hypot(cp.x-s0.x,cp.y-s0.y)<T||Math.hypot(cp.x-s1.x,cp.y-s1.y)<T){np.push(pieces[pi]);continue;}
+          var dx=s1.x-s0.x,dy=s1.y-s0.y,L2=dx*dx+dy*dy;
+          if(L2<1e-12){np.push(pieces[pi]);continue;}
+          var t=((cp.x-s0.x)*dx+(cp.y-s0.y)*dy)/L2;
+          if(t<=1e-6||t>=1-1e-6){np.push(pieces[pi]);continue;}
+          var px={x:s0.x+t*dx,y:s0.y+t*dy};
+          if(Math.hypot(px.x-cp.x,px.y-cp.y)>T){np.push(pieces[pi]);continue;}
+          np.push([s0,px],[px,s1]);
+        }
+        pieces=np;
+      }
+      pieces.forEach(function(g){
+        var k=key(g[0])+'>'+key(g[1]);
+        if(seen[k])return;
+        g.o=o;seen[k]=1;pool.push(g);
+      });
+    });
+  }
+  function uk(sg){return 'u#'+key(sg[0])+'>'+key(sg[1]);}
+  var dirs=[[segs[0][0],segs[0][1]],[segs[0][1],segs[0][0]]];
+  for(var d=0;d<dirs.length;d++){
+    for(var e=0;e<dirs.length;e++){
+      var start=dirs[d][0],cursor=dirs[d][1];
+      var chain=[[start,cursor]],used={};used[uk(chain[0])]=1;
+      /* 两个方向各试一次：先正向延伸，再反向延伸，最后合并成一条 */
+      var ends=[[cursor,0],[start,1]];
+      for(var pass=0;pass<2;pass++){
+        var grown=true;
+        while(grown){
+          grown=false;
+          var cursor2=(pass===0)?cursor:start;
+          for(var j=0;j<pool.length;j++){
+            var sg=pool[j];
+            if(used[uk(sg)])continue;
+            var hitA=Math.hypot(sg[0].x-cursor2.x,sg[0].y-cursor2.y)<T;
+            var hitB=Math.hypot(sg[1].x-cursor2.x,sg[1].y-cursor2.y)<T;
+            var s=hitA?sg:(hitB?[sg[1],sg[0]]:null);
+            if(!s)continue;
+            used[uk(sg)]=1;
+            if(pass===0){chain.push(s);cursor=s[1];}else{chain.unshift(s);start=s[0];}
+            grown=true;break;
+          }
+        }
+      }
+      if(chain.length<1)continue;
+      var pts=[];chain.forEach(function(s){pts.push({x:s[0].x,y:s[0].y});});
+      var last=chain[chain.length-1][1];pts.push({x:last.x,y:last.y});
+      if(pts.length>=2)return pts;
+    }
+  }
+  return null;
+}
+/* ===== 轮廓线合并：直线/圆弧按“整段”端点串接，弧不再离散成小段 ===== */
+function ctPt(o,i){
+  if(!o.pts||!o.pts.length)return null;
+  if(o.t==='RECT'){var a=o.pts[0],b=o.pts[1];return[{x:a.x,y:a.y},{x:b.x,y:b.y},{x:a.x,y:b.y},{x:a.x,y:b.y}][i];}
+  return o.pts[i];
+}
+function ctEnds(o){
+  var T=1e-3;
+  if(o.t==='LINE'&&o.pts&&o.pts.length>=2)return [{k:'a',p:o.pts[0]},{k:'b',p:o.pts[1]}];
+  if((o.t==='ARC'||o.t==='CIRCLE')&&o.c&&o.r){
+    var sweep=Number(o.sweep),start=Number(o.start);
+    if(!isFinite(start))start=Number(o.s);
+    if(!isFinite(start))start=0;
+    if(!isFinite(sweep)&&isFinite(Number(o.e))&&isFinite(Number(o.s)))
+      sweep=(Number(o.e)-Number(o.s))*(o.ccw?-1:1);
+    if(!isFinite(sweep)||Math.abs(sweep)<1e-9||Math.abs(sweep)>=360-1e-9)return null;
+    var a0=start*Math.PI/180,a1=(start+sweep)*Math.PI/180;
+    var P=function(a){return {x:o.c.x+o.r*Math.cos(a),y:o.c.y+o.r*Math.sin(a)};};
+    var e=[{k:'a',p:P(a0)},{k:'b',p:P(a1)}];
+    if(Math.hypot(e[0].p.x-e[1].p.x,e[0].p.y-e[1].p.y)<T)return null;
+    return e;
+  }
+  if(o.t==='PLINE'&&o.pts&&o.pts.length>=2&&!o.close){
+    return [{k:'a',p:ctPt(o,0)},{k:'b',p:ctPt(o,o.pts.length-1)}];
+  }
+  return null;
+}
+/* 只在 sel 内部按端点相接串接；弧作为一整段。返回 {pts,closed,used} 或 null */
+function camChainSimple(sel){
+  var T=1e-3;
+  var E=[],i,j;
+  for(i=0;i<sel.length;i++){
+    var e=ctEnds(sel[i]); if(!e)return null;
+    E.push(e);
+  }
+  var eq=function(p,q){return Math.hypot(p.x-q.x,p.y-q.y)<T;};
+  var best=null;
+  for(i=0;i<sel.length;i++){
+    var isCand={}; sel.forEach(function(o){if(o.t==='ARC'||o.t==='CIRCLE')isCand[o.id]=1;});
+    if(Object.keys(isCand).length)isCand={}; else isCand=null;
+    var seed=sel[i];
+    /* 每次尝试：从 seed 的“a”端反向延伸，再从“b”端正向延伸 */
+    var starts=(seed.t==='ARC'||seed.t==='CIRCLE')?[[0,1],[1,0]]:[[0,1]];
+    for(var sd=0;sd<starts.length;sd++){
+      var s=starts[sd];
+      var seqA=[],seqB=[],used={},cursor,Ea=E[i][s[0]],Eb=E[i][s[1]];
+      seqB.push({o:seed,a:Ea,b:Eb});used[seed.id]=1;cursor=Eb.p;
+      var grew=true;
+      while(grew){
+        grew=false;
+        /* 正向：cursor 接下一段的 a */
+        for(j=0;j<sel.length;j++){
+          if(used[sel[j].id])continue;var ee=E[j];
+          if(eq(ee[0].p,cursor)){used[sel[j].id]=1;seqB.push({o:sel[j],a:ee[0],b:ee[1]});cursor=ee[1].p;grew=true;break;}
+          if(eq(ee[1].p,cursor)){used[sel[j].id]=1;seqB.push({o:sel[j],a:ee[1],b:ee[0]});cursor=ee[0].p;grew=true;break;}
+        }
+        if(grew)continue;
+        /* 反向：起点端往前接 */
+        var head=seqA.length?seqA[seqA.length-1].a:Ea;
+        for(j=0;j<sel.length;j++){
+          if(used[sel[j].id])continue;var ee2=E[j];
+          if(eq(ee2[1].p,head.p)){used[sel[j].id]=1;seqA.push({o:sel[j],a:ee2[1],b:ee2[0]});grew=true;break;}
+          if(eq(ee2[0].p,head.p)){used[sel[j].id]=1;seqA.push({o:sel[j],a:ee2[0],b:ee2[1]});grew=true;break;}
+        }
+      }
+      var seq=seqA.slice().reverse().concat(seqB);
+      if(seq.length<sel.length)continue;
+      var pts=[],k;
+      for(k=0;k<seq.length;k++){
+        var it=seq[k],o=it.o;
+        if((o.t==='ARC'||o.t==='CIRCLE')&&o.c&&o.r){
+          var start=Number(o.start);
+          if(!isFinite(start))start=Number(o.s);
+          if(!isFinite(start))start=0;
+          var sweep=Number(o.sweep);
+          if(!isFinite(sweep)&&isFinite(Number(o.e))&&isFinite(Number(o.s)))
+            sweep=(Number(o.e)-Number(o.s))*(o.ccw?-1:1);
+          var direction=it.a.k==='a'?1:-1,
+            st=(start+(direction<0?sweep:0))*Math.PI/180,
+            delta=sweep*direction*Math.PI/180,
+            nseg=Math.max(8,Math.min(2000,Math.ceil(Math.abs(sweep)/5)));
+          for(var t=0;t<=nseg;t++){
+            var ang=st+delta*t/nseg;
+            if(t===nseg)pts.push({x:it.b.p.x,y:it.b.p.y});
+            else pts.push({x:o.c.x+o.r*Math.cos(ang),y:o.c.y+o.r*Math.sin(ang)});
+          }
+        }else if(o.t==='LINE'){pts.push({x:it.a.p.x,y:it.a.p.y});pts.push({x:it.b.p.x,y:it.b.p.y});}
+        else if(o.t==='PLINE'){
+          var pp=o.pts.map(function(q){return {x:q.x,y:q.y};});
+          if(it.a.k==='b')pp.reverse();
+          pp.forEach(function(q){pts.push(q);});
+        }else if(o.t==='RECT'){
+          var A=o.pts[0],B=o.pts[1];
+          [{x:A.x,y:A.y},{x:B.x,y:A.y},{x:B.x,y:B.y},{x:A.x,y:B.y}].forEach(function(q){pts.push(q);});
+        }
+      }
+      /* 去重相邻重复点 */
+      var out=[];
+      for(k=0;k<pts.length;k++){
+        var last=out.length?out[out.length-1]:null;
+        if(!last||Math.hypot(last.x-pts[k].x,last.y-pts[k].y)>1e-6)out.push(pts[k]);
+      }
+      var closed=eq(out[0],out[out.length-1])&&out.length>=4;
+      if(!best||(closed&&!best.closed)||out.length>best.pts.length)best={pts:out,closed:closed,used:used};
+      if(closed)return best;
+    }
+  }
+  return best;
+}
+/* 轮廓线：连续拾取多个元素，回车后合并成一个轮廓（能串成闭合环则输出闭合多段线） */
+function finishContour(){
+  var srcs=(cmd.sel||[]).slice();
+  cmd.sel=[];
+  if(!srcs.length){finish();return;}
+  var okTypes=srcs.filter(function(o){return ['LINE','ARC','PLINE','RECT','CIRCLE','ELLIPSE'].indexOf(o.t)>=0&&(o.pts||((o.t==='ARC'||o.t==='CIRCLE')&&o.c&&o.r));});
+  if(!okTypes.length){toast('所选元素不能参与轮廓线');finish();return;}
+  var used={},merged=[],closedAny=false,ringPts=null;
+  /* 逐个元素当种子去试拼环：用户可能先点直线、也可能先点圆弧，只试第一个会漏掉 */
+  var order=okTypes.map(function(o,i){return i;});
+  /* 段数最多的元素（通常是圆弧）优先当种子：圆弧离散成许多小段，从它出发最容易走完整个环 */
+  order.sort(function(a,b){
+    var sa=(camSegList(okTypes[a])||[]).length,sb=(camSegList(okTypes[b])||[]).length;
+    return sb-sa;
+  });
+  var _simple=null;
+  try{_simple=camChainSimple(okTypes);}catch(e){_simple=null;}
+  if(_simple&&_simple.closed){
+    var _sp=_simple.pts.slice();
+    if(_sp.length>1&&Math.hypot(_sp[0].x-_sp[_sp.length-1].x,_sp[0].y-_sp[_sp.length-1].y)<1e-3)_sp.pop();
+    var _proto=okTypes.filter(function(o){return o.pts;})[0]||okTypes[0];
+    var _one=cloneObj([_proto])[0];_one.t='PLINE';_one.pts=_sp;_one.close=true;_one.layer=_proto.layer;
+    merged.push(_one);closedAny=true;
+    okTypes.forEach(function(o){_simple.used[o.id]=1;used[o.id]=1;});
+    _simple=null;
+  }
+  for(var k2=0;k2<order.length&&!ringPts;k2++){
+    var i=order[k2];
+    if(okTypes[i].t==='CIRCLE'||okTypes[i].t==='ELLIPSE')continue;
+    if(okTypes[i].t==='PLINE'&&okTypes[i].close)continue;
+    if(used[okTypes[i].id])continue;
+    var ch=camChainFromLoose(okTypes[i],okTypes);
+    if(ch&&ch.length){ringPts=ch;break;}
+  }
+  if(ringPts){
+    var proto=okTypes.filter(function(o){return o.pts;})[0]||okTypes[0];
+    var one=cloneObj([proto])[0];one.t='PLINE';one.pts=ringPts.slice(0,-1);one.close=true;one.layer=proto.layer;
+    merged.push(one);closedAny=true;
+    okTypes.forEach(function(o){used[o.id]=1;});
+  }else{
+    for(var oi=0;oi<okTypes.length;oi++){var o=okTypes[oi];
+      if(used[o.id]){continue;}
+      /* 统一按“线段”拼：直线/圆弧都经 camSegList 拆成小段，避免把 2 点直线当折线丢点 */
+      var proto=o.pts?o:okTypes.filter(function(q){return q.pts;})[0];
+      var seedSegs=camSegList(o)||[];
+      var chainPts=[],openOk=true;
+      if(seedSegs.length){
+        var cc=null,_s=null;
+        try{_s=camChainSimple(okTypes.filter(function(q){return q.id===o.id||!used[q.id];}));if(_s)cc=_s.pts;}catch(e){}
+        if(!cc){cc=camChainFromLoose(o,okTypes);}
+        if(cc&&cc.length>=3){chainPts=cc;openOk=!(_s&&_s.closed);}
+        else{
+          var ord=camChainOpen(o,okTypes);
+          if(ord&&ord.length>=2){chainPts=ord;}else{openOk=false;}
+        }
+        if(_s&&_s.used)Object.keys(_s.used).forEach(function(id){used[id]=1;});
+      }
+      /* 只选中一部分、或首尾没接上时：不并成一条，保持原图，避免删掉用户图形 */
+      var allUsed=okTypes.every(function(q){return !camSegList(q)||used[q.id];});
+      if(!chainPts.length||(openOk&&(okTypes.length>1&&!allUsed))){
+        /* 未接成轮廓：整体保持原图，不删用户图形 */
+        merged=[];okTypes.forEach(function(q){merged.push(cloneObj([q])[0]);});
+        break;
+      }
+      var closed=!openOk;
+      if(closed)closedAny=true;
+      var joined=cloneObj([proto])[0];
+      joined.t='PLINE';joined.pts=chainPts.slice();joined.close=closed;
+      if(closed&&joined.pts.length>1&&dist(joined.pts[0],joined.pts[joined.pts.length-1])<1e-3)joined.pts.pop();
+      merged.push(joined);
+      okTypes.forEach(function(q){if(camSegList(q))used[q.id]=1;});
+    }
+  }
+  srcs.forEach(function(o){if(!used[o.id])merged.push(o);});
+  /* 一个元素都没并入（拼环失败、串接也没接上）时保持原图不变，避免误删用户图形 */
+  if(!merged.length){
+    setSel([]);
+    var gapInfo='';
+    for(var gi=0;gi<okTypes.length;gi++){
+      var gsegs=camSegList(okTypes[gi])||[];
+      for(var gj=0;gj<gsegs.length;gj++){
+        var gp=gsegs[gj][1];
+        for(var qj=0;qj<okTypes.length;qj++){
+          if(qj===gi)continue;
+          var qsegs=camSegList(okTypes[qj])||[];
+          for(var qk=0;qk<qsegs.length;qk++){
+            var dmin=Math.min(
+              Math.hypot(qsegs[qk][0].x-gp.x,qsegs[qk][0].y-gp.y),
+              Math.hypot(qsegs[qk][1].x-gp.x,qsegs[qk][1].y-gp.y));
+            if(!gapInfo||dmin<Number(gapInfo))gapInfo=dmin.toFixed(3);
+          }
+        }
+      }
+    }
+    finish('未能把这些元素接成轮廓'+(gapInfo?('：最小端点间隙约 '+gapInfo+' mm'):'')+
+      '，请开端点捕捉重画，或用修剪/延伸把缺口接上（容差 0.001 mm）');
+    return;
+  }
+  if(merged.length===1&&merged[0].close&&srcs.length>merged.length){
+    /* 闭合环已由多个元素并成一条，其余（如被当直径的重复线）不再保留 */
+    merged=merged.slice(0,1);
+  }
+  S.objs=S.objs.filter(function(o){return srcs.indexOf(o)<0;}).concat(merged);
+  push();setSel([]);
+  finish(srcs.length+' 个元素已合并成 '+merged.length+' 个轮廓'+(closedAny?'（含闭合轮廓，可用于CAM拾取）':'（未闭合，仅串接）'));
+}
 function finishPline(close){
   if(!cmd||cmd.n!=='PLINE')return;
   if(cmd.pts.length<2){toast('多段线至少需要两个点');return;}
@@ -4455,9 +5915,11 @@ function doCmdLine(v){
 }
 function submitCommandLine(){
   var input=document.getElementById('cmdInput'),value=input.value;
+  if(cmd&&cmd.n==='CAMPICK'){if(camFinishPick())finish();input.value='';return;}
   input.value='';
   if(!value.trim()&&cmd&&cmd.n==='COORDQUERY'){finishCoordinateQuery();return;}
   if(!value.trim()&&cmd&&cmd.n==='PLINE'){finishPline(false);return;}
+  if(!value.trim()&&cmd&&cmd.n==='CONTOUR'){finishContour();return;}
   doCmdLine(value);
 }
 document.getElementById('cmdSubmit').onclick=submitCommandLine;
@@ -4497,13 +5959,19 @@ document.addEventListener('keydown',function(e){
     return;
   }
   if(mIn.classList.contains('on'))return;
+  if(e.key==='Enter'&&cmd&&cmd.n==='CAMPICK'){e.preventDefault();if(camFinishPick())finish();return;}
+  if(e.key==='Enter'&&cmd&&cmd.n==='CONTOUR'&&e.target!==document.getElementById('cmdInput')){e.preventDefault();finishContour();return;}
   if(e.key==='Enter'&&cmd&&cmd.n==='COORDQUERY'&&e.target!==document.getElementById('cmdInput')){
     e.preventDefault();finishCoordinateQuery();return;
   }
   if(document.activeElement&&document.activeElement.tagName==='INPUT'){
     if(e.key==='Escape'&&cmd){
       e.preventDefault();
-      if(cmd.n==='COORDQUERY')finishCoordinateQuery();else finish('已取消');
+      if(cmd.n==='CAMPICK'){var cc=cmd.cam||{};
+        if(cc.kind==='pocket'&&cc.stage==='island'){cc.stage='outer';cc.islands=[];cc.autoIsl=false;cc.picked=[];setSel([]);camPickHint();draw();cmdline();toast('已取消岛屿拾取，重新拾取外轮廓');}
+        else if(cc.picked&&cc.picked.length){cc.picked=[];setSel([]);draw();cmdline();}
+        else finish('已取消');}
+      else if(cmd.n==='COORDQUERY')finishCoordinateQuery();else finish('已取消');
       document.getElementById('cmdInput').blur();
     }
     return;
@@ -4519,7 +5987,7 @@ document.addEventListener('keydown',function(e){
 });
 
 /* ============ 启动 ============ */
-buildCmdKeyboard();renderLayers();load();applyFontSize();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
+if(typeof camInit==="function")camInit();buildCmdKeyboard();renderLayers();load();applyFontSize();historyState=stateSnapshot();renderLayers();document.body.classList.remove('narrow');applyLayout();zoomExt();updTop();syncOffsets();cmdline();
 </script>
 </body>
 </html>
