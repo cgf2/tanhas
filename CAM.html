@@ -399,7 +399,7 @@ body.panning #cv{cursor:grabbing;}
     <div class="cbtn" data-c="KB">呼出键盘</div>
     <div class="cbtn" data-c="HELP">帮助</div>
     <div class="sep"></div>
-    <div class="hint">CAM：加工前先画好图形；点「毛坯层」可在「毛坯」图层画轮廓供轮廓铣优先使用。生成刀路后可用「刀路模拟」回放，用「导出G代码」输出发那科格式 .nc 文件。
+    <div class="hint">CAM：加工前先画好图形；点「毛坯层」可在「毛坯」图层画轮廓供轮廓铣优先使用。生成刀路后可用「刀路模拟」回放，用「导出G代码」输出发那科格式程序（.txt 文本文件，内容不变，可直接供机床读取）。
 设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机点击命令行可使用专用键盘。</div>
   </div>
 
@@ -490,6 +490,20 @@ body.panning #cv{cursor:grabbing;}
       <button class="tbtn" type="button" id="outClose">关闭</button>
       <button class="tbtn" type="button" id="outTest">写入测试</button>
       <button class="tbtn on" type="button" id="outPick">选择文件夹</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出结果 / 找不到文件时的兜底出口（手机端关键） -->
+<div class="mask" id="mExportResult">
+  <div class="dlg">
+    <h3 id="erTitle">文件已生成</h3>
+    <div class="body" id="erB"></div>
+    <div class="foot">
+      <button class="tbtn" type="button" id="erCopy">复制内容</button>
+      <button class="tbtn" type="button" id="erDownload">重新下载</button>
+      <button class="tbtn on" type="button" id="erShare">用其他应用打开</button>
+      <button class="tbtn" type="button" id="erClose">关闭</button>
     </div>
   </div>
 </div>
@@ -2748,6 +2762,82 @@ function outSaveFile(name,text,mime){
     return {ok:true,via:'download',path:'公共下载目录/'+sel};
   })();
 }
+
+/* ============ 导出结果面板：解决“手机上找不到生成的文件” ============ */
+/* 手机浏览器（尤其微信/QQ/支付宝内置浏览器、iOS Safari）里 <a download>
+   经常不落盘、落到隐蔽目录或被直接打开，用户找不到文件。
+   这里在每次导出后弹出结果面板，给出“用其他应用打开/分享、复制内容、重新下载”
+   三条保底出口，并明确告诉用户去哪里找。 */
+function isWeChatUA(){
+  var u=navigator.userAgent||'';
+  return /MicroMessenger/i.test(u)||(/QQ\//i.test(u))||/AlipayClient/i.test(u)||/DingTalk/i.test(u);
+}
+function canShareFile(){
+  try{return typeof navigator.share==='function'&&typeof navigator.canShare==='function'
+    &&navigator.canShare({files:[new File(['x'],'t.txt',{type:'text/plain'})]});}
+  catch(e){return false;}
+}
+function canShareText(){return typeof navigator.share==='function';}
+var _erLast=null; /* {name,text,mime} */
+function showExportResult(o){
+  /* o:{name,text,mime,via,path,kind} */
+  _erLast={name:o.name,text:o.text,mime:o.mime||'text/plain;charset=utf-8'};
+  var box=document.getElementById('erB');
+  if(!box)return;
+  var mobile=isMobile(),wx=isWeChatUA();
+  var shareFile=canShareFile(),shareTxt=canShareText();
+  var title='文件已生成：'+o.name;
+  document.getElementById('erTitle').textContent=title;
+  var where='';
+  if(o.via==='bridge')where='已写入公共目录：<b>'+(o.path||'下载目录')+'</b>，可在系统“文件”App 中找到。';
+  else if(o.via==='handle')where='已写入你选择的文件夹：<b>'+(o.path||'')+'</b>。';
+  else if(o.via==='picker')where='已通过系统“另存为”保存（文件名 '+o.name+'）。';
+  else where='已触发系统下载，通常保存在手机的 <b>Download/下载</b> 目录（子文件夹「天海CAD」）。';
+  var tips='';
+  if(wx)tips='<div class="hint" style="color:var(--danger)">检测到你在微信/QQ/支付宝等内置浏览器里，这类环境常会拦截下载导致“找不到文件”。请点右上角「···」选择“在浏览器打开”，再导出；或直接点下方<b>“用其他应用打开”</b>转存到“文件/网盘”。</div>';
+  else if(mobile)tips='<div class="hint">在手机上最稳妥的方式是点下方<b>“用其他应用打开”</b>，可直接存到“文件”“网盘”或发送到微信；若下载后找不到，用系统“文件”App 搜文件名 <b>'+o.name+'</b>。</div>';
+  var prev='<textarea readonly id="erText" style="width:100%;height:120px;background:#0a0e13;color:#d9f5e4;border:1px solid #2c3846;border-radius:6px;padding:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;user-select:text;-webkit-user-select:text;">'+String(o.text).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</textarea>'+
+    '<div class="hint">下面是完整内容，下载失败时可直接“复制内容”粘贴到备忘录/微信，或全选另存。</div>';
+  box.innerHTML='<div style="font-size:13px;line-height:1.7">'+where+'</div>'+tips+
+    '<div class="kv"><span>文件名</span><b>'+o.name+'</b></div>'+
+    '<div class="kv"><span>段数/大小</span><span>'+(o.count?(o.count+' 段 · '):'')+String(o.text).length+' 字符</span></div>'+
+    '<div style="margin:7px 0 3px;font-weight:700;color:var(--acc)">文件内容（可复制）</div>'+prev;
+  var bShare=document.getElementById('erShare'),bDl=document.getElementById('erDownload'),bCopy=document.getElementById('erCopy');
+  /* 分享按钮：优先文件分享，其次文本分享，都不支持则隐藏 */
+  if(shareFile||shareTxt){bShare.style.display='';bShare.textContent=shareFile?'用其他应用打开':'分享文本';}
+  else bShare.style.display='none';
+  document.getElementById('mExportResult').classList.add('on');
+}
+function erCurrentFile(){
+  if(!_erLast)return null;
+  try{return new File([_erLast.text],_erLast.name,{type:_erLast.mime});}catch(e){return null;}
+}
+(function bindExportResult(){
+  function close(){document.getElementById('mExportResult').classList.remove('on');}
+  var m=document.getElementById('mExportResult');
+  if(m)m.addEventListener('click',function(e){if(e.target===this)close();});
+  var c=document.getElementById('erClose');if(c)c.onclick=close;
+  var cp=document.getElementById('erCopy');
+  if(cp)cp.onclick=function(){
+    var t=_erLast?_erLast.text:'',ta=document.getElementById('erText');
+    function fb(){if(ta){ta.focus();ta.select();try{return document.execCommand('copy');}catch(e){}}return false;}
+    if(navigator.clipboard&&navigator.clipboard.writeText)
+      navigator.clipboard.writeText(t).then(function(){toast('内容已复制');},function(){toast(fb()?'内容已复制':'已选中，请手动复制');});
+    else toast(fb()?'内容已复制':'已选中，请手动复制');
+  };
+  var dl=document.getElementById('erDownload');
+  if(dl)dl.onclick=function(){if(_erLast){outBlobDownload(_erLast.name,_erLast.text,_erLast.mime);toast('已再次触发下载，请到 Download/下载 目录查看');}};
+  var sh=document.getElementById('erShare');
+  if(sh)sh.onclick=function(){
+    if(!_erLast)return;
+    var f=erCurrentFile();
+    if(canShareFile()&&f){
+      navigator.share({files:[f],title:_erLast.name}).then(function(){close();}).catch(function(){/* 用户取消 */});
+    }else if(canShareText()){
+      navigator.share({title:_erLast.name,text:_erLast.text}).then(function(){close();}).catch(function(){});
+    }else toast('当前环境不支持分享，请用“复制内容”或“重新下载”');
+  };
+})();
 function outRender(){
   var o=outCfg(),b=fileBridge(),box=document.getElementById('outB');
   if(!box)return;
@@ -2766,6 +2856,8 @@ function outRender(){
     (o.lastErr?('<div class="kv" style="color:var(--danger)"><span>上次错误</span><span style="max-width:66%;text-align:right">'+o.lastErr+'</span></div>'):'')+
     '<div class="hint">安卓宿主 App 可注入 window.CAD_FILE_BRIDGE，用 MediaStore 写入 Download/文档公共目录，保存后调用 scanMedia(path) 触发媒体库索引；'+
     '纯浏览器环境走系统下载（公共 Download，Chrome 会自动索引）或“选择文件夹”。路径无权限/不存在时会自动回退到公共下载目录。</div>'+
+    '<div class="hint" style="color:var(--acc)">手机上找不到文件？导出后弹出的结果面板里点“用其他应用打开”可直接存到“文件/网盘/微信”；'+
+    '微信/QQ/支付宝内置浏览器会拦截下载，请点右上角“···”→“在浏览器打开”后再导出，或直接用结果面板的“复制内容”。</div>'+
     '<div class="hint" style="color:var(--sub)">桥接接口：CAD_FILE_BRIDGE.saveFile({name,mime,text,target,sub,label}) → {ok,path}；scanMedia(path) → true。</div>';
   box.innerHTML=h;
   box.querySelectorAll('.opt[data-target]').forEach(function(d){
@@ -2852,7 +2944,7 @@ async function outSelfTest(){
     CFG.out=backup;save();
   }
   var txt='通过 '+pass+' 项，失败 '+fail+' 项，用时 '+(Date.now()-t0)+' ms\n\n'+L.join('\n')+
-    '\n\n真机验证：导出后在系统“文件”App 的 Download/'+(backup.sub||'天海CAD')+' 内应能直接看到 .nc 文件，无需进入本应用。';
+    '\n\n真机验证：导出后在系统“文件”App 的 Download/'+(backup.sub||'天海CAD')+' 内应能直接看到 .txt 程序文件，无需进入本应用。';
   try{console.log('[保存路径自检]\n'+txt);}catch(_){}
   if(typeof alertMsg==='function')alertMsg('程序文件保存自检（CAMFILETEST）',txt);
 }
@@ -2867,10 +2959,14 @@ async function camDoExport(){
   var name=nameEl&&nameEl.value||'O10';
   document.getElementById('mCam').classList.remove('on');
   save();
-  var fname='O'+String(name).replace(/[^\w\u4e00-\u9fa5.\-]/g,'_')+'.nc';
+  var fname='O'+String(name).replace(/[^\w\u4e00-\u9fa5.\-]/g,'_')+'.txt';
   var res=await outSaveFile(fname,r.text,'text/plain;charset=utf-8');
   if(res&&res.aborted)return;
-  if(res&&res.ok)toast('已导出'+camPostName(post)+' G代码（'+r.count+' 段，G21 毫米）→ '+(res.path||fname));
+  if(res&&res.ok){
+    toast('已导出'+camPostName(post)+' G代码（'+r.count+' 段，G21 毫米）→ '+(res.path||fname));
+    /* 手机端：弹出结果面板，提供分享/复制/重新下载，避免“找不到文件” */
+    try{showExportResult({name:fname,text:r.text,mime:'text/plain;charset=utf-8',via:res.via,path:res.path,count:r.count});}catch(e){}
+  }
 }
 function camExportDlg(){
   if(camPrev)camPrevClear();
@@ -5712,11 +5808,18 @@ function restoreProject(data){
 }
 function dl(name,txt,mime){
   var url=null,a=null;
+  mime=mime||'text/plain;charset=utf-8';
   try{
-    var b=new Blob([txt],{type:mime||'text/plain;charset=utf-8'});
+    var b=new Blob([txt],{type:mime});
     url=URL.createObjectURL(b);a=document.createElement('a');a.href=url;a.download=name;
     document.body.appendChild(a);a.click();
     setTimeout(function(){URL.revokeObjectURL(url);if(a.parentNode)a.remove();},1000);
+    /* 手机端：文本类导出（DXF/SVG/JSON 等）弹出结果面板，提供分享/复制/重新下载，避免“找不到文件” */
+    try{
+      if(isMobile()&&/^text\/|xml|json|dxf|\+json/i.test(mime)||/\.(dxf|svg|json|nc|txt|tap)$/i.test(name)){
+        showExportResult({name:name,text:txt,mime:mime,via:'download',path:'Download/下载（天海CAD）'});
+      }
+    }catch(e){}
     return true;
   }catch(e){if(url)URL.revokeObjectURL(url);toast('导出失败：'+(e.message||'浏览器无法创建文件'));return false;}
 }
