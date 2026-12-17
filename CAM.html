@@ -4181,9 +4181,15 @@ function step(p){
         askNum('圆角半径',fmt(CFG.grid),function(v){
           var r=parseFloat(v);if(!isFinite(r)||r<0){toast('圆角半径必须是非负有效数字');return;}
           var ok=doFillet(L1,L2,r,pick1,pick2);
-          if(ok){push();finish('圆角已生成 R='+fmt(r));}
-          else{toast('圆角失败：请选择相交直线，点击位置保留侧的线段长度须满足半径要求');cmd.sel=[];draw();finish();}
-        },{title2:'点击每条直线的位置决定要保留的一侧；输入 0 可仅修剪至交点'});
+          if(ok){
+            push();
+            var fi=filletLast||{};
+            finish(fi.adjusted
+              ?('圆角已生成 R='+fmt(fi.r)+'（原半径 '+fmt(fi.rWant)+' 超出当前几何可行范围，已按最大可行半径处理）')
+              :('圆角已生成 R='+fmt(fi.r!==undefined?fi.r:r)));
+          }
+          else{toast((filletLast&&filletLast.msg)||'圆角失败：所选对象无法倒圆角');cmd.sel=[];draw();finish();}
+        },{title2:'点击每条线/圆弧的位置决定保留侧；支持直线-直线、直线-圆弧、圆弧-圆弧；直线-直线输入 0 可仅修剪至交点'});
       } else askNA('倒角距离',[{k:'第一距离',d:fmt(CFG.grid)},{k:'第二距离',d:fmt(CFG.grid)}],function(v){
         var d1=parseFloat(v[0]),d2=parseFloat(v[1]);
         if(!isFinite(d1)||!isFinite(d2)||d1<0||d2<0){toast('倒角距离必须是非负有效数字');return;}
@@ -4482,19 +4488,250 @@ function trimSideIndex(line,intersection,clickPoint){
   }
   return dist(intersection,a)>=dist(intersection,b)?0:1;
 }
-function doFillet(L1,L2,R,pick1,pick2){
-  if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(R)||R<0)return false;
+/* ===== 圆角：直线-直线 / 直线-圆弧 / 圆弧-圆弧 统一求解 =====
+   兼容原接口 doFillet(o1,o2,R,pick1,pick2)（返回布尔值）；
+   实际使用半径、是否自动收敛、失败原因写入 filletLast，供调用方提示。 */
+var filletLast=null;
+function filletType(o){
+  if(!o)return '';
+  if(o.t==='LINE'&&o.pts&&o.pts.length===2)return 'L';
+  if((o.t==='ARC'||o.t==='CIRCLE')&&o.c&&Number(o.r)>1e-9)return 'A';
+  return '';
+}
+function filletPrim(o){
+  var k=filletType(o);
+  if(!k)return null;
+  if(k==='L')return {k:'L',o:o,pts:o.pts};
+  var sw=Number(o.sweep);
+  if(!isFinite(sw)||Math.abs(sw)<1e-9)sw=360;
+  return {k:'A',o:o,c:o.c,r:Number(o.r),sw:sw};
+}
+function filletPrimParam(pr,p){
+  if(!p)return 0.5;
+  if(pr.k==='L')return dotU(pr.pts[0],pr.pts[1],p);
+  var st=Number(pr.o.start)||0,d=((ang(pr.c,p)-st)%360+360)%360;
+  if(pr.sw<0)d-=360;
+  return d/pr.sw;
+}
+function filletParamIn(pr,t){return isFinite(t)&&t>=-1e-6&&t<=1+1e-6;}
+function filletShiftLine(pts,v,d){
+  var nx=-v.dy*d,ny=v.dx*d;
+  return [{x:pts[0].x+nx,y:pts[0].y+ny},{x:pts[1].x+nx,y:pts[1].y+ny}];
+}
+function filletTangent(pr,P,R){
+  if(pr.k==='L'){
+    var u=dotU(pr.pts[0],pr.pts[1],P);
+    var q={x:pr.pts[0].x+(pr.pts[1].x-pr.pts[0].x)*u,y:pr.pts[0].y+(pr.pts[1].y-pr.pts[0].y)*u};
+    return {q:q,t:u,d:Math.abs(dist(q,P)-R)};
+  }
+  var v=norm2(pr.c,P);
+  if(v.L<1e-9)return null;
+  var qa={x:pr.c.x+v.dx*pr.r,y:pr.c.y+v.dy*pr.r},
+      qb={x:pr.c.x-v.dx*pr.r,y:pr.c.y-v.dy*pr.r},
+      da=Math.abs(dist(qa,P)-R),db=Math.abs(dist(qb,P)-R),
+      q=da<=db?qa:qb;
+  return {q:q,t:filletPrimParam(pr,q),d:Math.min(da,db)};
+}
+function filletIntersections(pr1,pr2){
+  var out=[];
+  if(pr1.k==='L'&&pr2.k==='L'){
+    var it=lineInt(pr1.pts[0],pr1.pts[1],pr2.pts[0],pr2.pts[1]);
+    if(it)out.push({pt:it,t1:dotU(pr1.pts[0],pr1.pts[1],it),t2:dotU(pr2.pts[0],pr2.pts[1],it)});
+  }else if(pr1.k==='L'||pr2.k==='L'){
+    var L=pr1.k==='L'?pr1:pr2,A=pr1.k==='A'?pr1:pr2;
+    circleLineInt(A.c,A.r,L.pts[0],L.pts[1]).forEach(function(pt){
+      var tL=dotU(L.pts[0],L.pts[1],pt),tA=filletPrimParam(A,pt);
+      out.push(pr1.k==='L'?{pt:pt,t1:tL,t2:tA}:{pt:pt,t1:tA,t2:tL});
+    });
+  }else{
+    circleCircleInt(pr1.c,pr1.r,pr2.c,pr2.r).forEach(function(pt){
+      out.push({pt:pt,t1:filletPrimParam(pr1,pt),t2:filletPrimParam(pr2,pt)});
+    });
+  }
+  return out;
+}
+/* 候选圆心：圆角圆与两基元同时相切的所有位置（两侧 × 外切/内切） */
+function filletCands(pr1,pr2,R){
+  var out=[];
+  function add(p){
+    if(!p||!isFinite(p.x)||!isFinite(p.y))return;
+    for(var i=0;i<out.length;i++)if(dist(out[i],p)<1e-7)return;
+    out.push({x:p.x,y:p.y});
+  }
+  if(pr1.k==='L'&&pr2.k==='L'){
+    var v1=norm2(pr1.pts[0],pr1.pts[1]),v2=norm2(pr2.pts[0],pr2.pts[1]);
+    [1,-1].forEach(function(s1){[1,-1].forEach(function(s2){
+      var l1=filletShiftLine(pr1.pts,v1,s1*R),l2=filletShiftLine(pr2.pts,v2,s2*R);
+      add(lineInt(l1[0],l1[1],l2[0],l2[1]));
+    });});
+  }else if(pr1.k==='L'||pr2.k==='L'){
+    var L=pr1.k==='L'?pr1:pr2,A=pr1.k==='A'?pr1:pr2;
+    var v=norm2(L.pts[0],L.pts[1]),rr=[A.r+R];
+    if(Math.abs(A.r-R)>1e-9)rr.push(Math.abs(A.r-R));
+    [1,-1].forEach(function(sg){
+      var ln=filletShiftLine(L.pts,v,sg*R);
+      rr.forEach(function(r2){
+        circleLineInt(A.c,r2,ln[0],ln[1]).forEach(function(pt){add(pt);});
+      });
+    });
+  }else{
+    var r1=[pr1.r+R],r2=[pr2.r+R];
+    if(Math.abs(pr1.r-R)>1e-9)r1.push(Math.abs(pr1.r-R));
+    if(Math.abs(pr2.r-R)>1e-9)r2.push(Math.abs(pr2.r-R));
+    r1.forEach(function(a){r2.forEach(function(b){
+      circleCircleInt(pr1.c,a,pr2.c,b).forEach(function(pt){add(pt);});
+    });});
+  }
+  return out;
+}
+/* 切点必须落在“交点 → 保留端点”之间（与原有直线-直线圆角的取侧规则一致）
+   交点本身必须落在两个对象上，避免借用对象外的延长交点通过校验 */
+function filletSideOk(pr,tQ,tC,tI){
+  if(!isFinite(tI))return false;
+  if(tI<-1e-6||tI>1+1e-6)return false;
+  if(pr.k==='A'&&Math.abs(pr.sw)>=360-1e-9)return true;
+  if(!isFinite(tC))tC=0.5;
+  tC=Math.max(0,Math.min(1,tC));
+  var keep=tC<=tI?0:1,lo=Math.min(keep,tI),hi=Math.max(keep,tI);
+  return tQ>=lo-1e-6&&tQ<=hi+1e-6;
+}
+/* 由圆心与两切点生成过渡弧：取“绕过交点”的方向，避免反向大繞 */
+function filletArcGeom(q1,q2,P,ints){
+  var r=dist(P,q1);
+  if(!(r>1e-9))return null;
+  var a1=ang(P,q1),a2=ang(P,q2),sw=((a2-a1)%360+360)%360;
+  if(sw<1e-9||sw>360-1e-9)return null;
+  var tgt=null;
+  (ints||[]).forEach(function(it){var d=dist(it.pt,P);if(!tgt||d<tgt.d)tgt={pt:it.pt,d:d};});
+  var opts=[{start:a1,sweep:sw},{start:a2,sweep:360-sw}],best=null;
+  opts.forEach(function(op){
+    if(Math.abs(op.sweep)<1e-9)return;
+    var mid=(op.start+op.sweep/2+CFG.angBase)*Math.PI/180;
+    var mp={x:P.x+r*Math.cos(mid),y:P.y+r*Math.sin(mid)};
+    var sc=tgt?dist(mp,tgt.pt):Math.abs(op.sweep-180);
+    if(!best||sc<best.sc)best={start:op.start,sweep:op.sweep,sc:sc};
+  });
+  if(!best)return null;
+  return {c:{x:P.x,y:P.y},r:r,start:best.start,sweep:best.sweep};
+}
+function filletSolveCurved(pr1,pr2,R,pick1,pick2){
+  if(!(R>0))return null;
+  var ints=filletIntersections(pr1,pr2);
+  if(!ints.length)return null;
+  var cands=filletCands(pr1,pr2,R);
+  if(!cands.length)return null;
+  var tC1=filletPrimParam(pr1,pick1),tC2=filletPrimParam(pr2,pick2),best=null;
+  cands.forEach(function(P){
+    var t1=filletTangent(pr1,P,R),t2=filletTangent(pr2,P,R);
+    if(!t1||!t2||t1.d>1e-6||t2.d>1e-6)return;
+    if(!filletParamIn(pr1,t1.t)||!filletParamIn(pr2,t2.t))return;
+    var side=false,tI1=null,tI2=null;
+    for(var i=0;i<ints.length;i++){
+      if(filletSideOk(pr1,t1.t,tC1,ints[i].t1)&&filletSideOk(pr2,t2.t,tC2,ints[i].t2)){
+        side=true;tI1=ints[i].t1;tI2=ints[i].t2;break;
+      }
+    }
+    if(!side)return;
+    var dp=(pick1?dist(t1.q,pick1):0)+(pick2?dist(t2.q,pick2):0);
+    if(!best||dp<best.dp)best={p:P,q1:t1.q,q2:t2.q,t1:t1.t,t2:t2.t,dp:dp,tI1:tI1,tI2:tI2};
+  });
+  if(!best)return null;
+  var arc=filletArcGeom(best.q1,best.q2,best.p,ints);
+  if(!arc)return null;
+  return {pr1:pr1,pr2:pr2,center:best.p,q1:best.q1,q2:best.q2,
+    t1:best.t1,t2:best.t2,tI1:best.tI1,tI2:best.tI2,arc:arc,r:R,ints:ints};
+}
+/* 半径超限时自动收敛到最大可行半径（二分求解） */
+function filletFitCurved(pr1,pr2,R,pick1,pick2){
+  var res=filletSolveCurved(pr1,pr2,R,pick1,pick2);
+  if(res)return {res:res,adjusted:false};
+  if(!(R>0))return null;
+  var lo=0,hi=R,found=null,i,mid,r2;
+  for(i=0;i<44;i++){
+    mid=(lo+hi)/2;
+    r2=filletSolveCurved(pr1,pr2,mid,pick1,pick2);
+    if(r2){found=r2;lo=mid;}else hi=mid;
+  }
+  if(!found)return null;
+  r2=filletSolveCurved(pr1,pr2,found.r*0.999,pick1,pick2);
+  if(r2)found=r2;
+  return {res:found,adjusted:true};
+}
+function filletBackupObj(o){
+  return {t:o.t,pts:o.pts?o.pts.map(function(p){return {x:p.x,y:p.y};}):null,
+    start:o.start,sweep:o.sweep};
+}
+function filletRestoreObj(o,b){
+  o.t=b.t;if(b.pts)o.pts=b.pts;
+  if(b.start!==undefined)o.start=b.start;
+  if(b.sweep!==undefined)o.sweep=b.sweep;
+}
+/* 把基元修剪到切点：保留点击点与交点同侧的那一段 */
+function filletTrimPrim(pr,tq,q,pick,tI){
+  var o=pr.o,tq2=Math.max(0,Math.min(1,tq)),tc=filletPrimParam(pr,pick),keep;
+  if(!isFinite(tc))tc=0.5;
+  if(isFinite(tI))keep=(tc<=tI?0:1);
+  else keep=(tq2<tc?0:1);
+  if(pr.k==='L'){
+    if(keep===0){
+      if(dist(o.pts[0],q)<1e-9)return false;
+      o.pts[1]={x:q.x,y:q.y};
+    }else{
+      if(dist(o.pts[1],q)<1e-9)return false;
+      o.pts[0]={x:q.x,y:q.y};
+    }
+    return true;
+  }
+  var sw0=pr.sw,st0=Number(o.start)||0,ns;
+  if(keep===0){o.start=st0;ns=sw0*tq2;}
+  else{o.start=st0+sw0*tq2;ns=sw0*(1-tq2);}
+  if(Math.abs(ns)<1e-6)return false;
+  o.t='ARC';o.sweep=ns;
+  return true;
+}
+function doFillet(o1,o2,R,pick1,pick2){
+  filletLast=null;
+  if(!o1||!o2||o1===o2)return false;
+  if(!isFinite(R)||R<0){filletLast={ok:false,msg:'圆角半径必须是非负有效数字'};return false;}
+  var k1=filletType(o1),k2=filletType(o2);
+  if(!k1||!k2){filletLast={ok:false,msg:'圆角仅支持直线、圆弧或圆，多段线请先分解'};return false;}
+  if(k1==='L'&&k2==='L')return filletLineLine(o1,o2,R,pick1,pick2);
+  var pr1=filletPrim(o1),pr2=filletPrim(o2);
+  if(!pr1||!pr2)return false;
+  if(!(R>1e-9)){filletLast={ok:false,msg:'直线与圆弧、圆弧与圆弧之间倒圆角，半径必须大于 0'};return false;}
+  var fit=filletFitCurved(pr1,pr2,R,pick1,pick2);
+  if(!fit||!fit.res){filletLast={ok:false,msg:'圆角失败：两对象不相交，或切点超出可保留范围'};return false;}
+  var res=fit.res,b1=filletBackupObj(o1),b2=filletBackupObj(o2);
+  if(!filletTrimPrim(pr1,res.t1,res.q1,pick1,res.tI1)||!filletTrimPrim(pr2,res.t2,res.q2,pick2,res.tI2)){
+    filletRestoreObj(o1,b1);filletRestoreObj(o2,b2);
+    filletLast={ok:false,msg:'圆角失败：修剪后对象过短'};
+    return false;
+  }
+  var arc=res.arc;
+  S.objs.push(newObj('ARC',{c:arc.c,r:arc.r,start:arc.start,sweep:arc.sweep}));
+  filletLast={ok:true,r:res.r,rWant:R,adjusted:!!fit.adjusted,kind:k1+k2};
+  return true;
+}
+/* 直线-直线：解析解（与原有算法一致），半径超限时收敛到最大可行值 */
+function filletLineLine(L1,L2,R,pick1,pick2){
   var s1=L1.pts,s2=L2.pts;
   if(!s1||!s2||s1.length!==2||s2.length!==2)return false;
-  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);if(!ip)return false;
+  var ip=lineInt(s1[0],s1[1],s2[0],s2[1]);
+  if(!ip){filletLast={ok:false,msg:'两条直线平行或重合，无法倒圆角'};return false;}
   var keep1=trimSideIndex(L1,ip,pick1),keep2=trimSideIndex(L2,ip,pick2),
     trim1=1-keep1,trim2=1-keep2,
     v1=norm2(ip,s1[keep1]),v2=norm2(ip,s2[keep2]);
   if(v1.L<1e-9||v2.L<1e-9)return false;
-  var dot=Math.max(-1,Math.min(1,v1.dx*v2.dx+v1.dy*v2.dy)),theta=Math.acos(dot);
-  if(theta<1e-6||Math.abs(Math.PI-theta)<1e-6)return false;
+  var dt=Math.max(-1,Math.min(1,v1.dx*v2.dx+v1.dy*v2.dy)),theta=Math.acos(dt);
+  if(theta<1e-6||Math.abs(Math.PI-theta)<1e-6){
+    filletLast={ok:false,msg:'两条直线共线或夹角过小，无法倒圆角'};return false;
+  }
+  var rWant=R,adjusted=false,rMax=Math.min(v1.L,v2.L)*Math.tan(theta/2)*0.999999;
+  if(R>rMax){R=rMax;adjusted=true;}
   var t=R===0?0:R/Math.tan(theta/2);
-  if(t>v1.L+1e-8||t>v2.L+1e-8)return false;
+  if(t>v1.L+1e-6||t>v2.L+1e-6){
+    filletLast={ok:false,msg:'圆角半径超出可行范围'};return false;
+  }
   var p1={x:ip.x+v1.dx*t,y:ip.y+v1.dy*t},p2={x:ip.x+v2.dx*t,y:ip.y+v2.dy*t};
   var fillet=null;
   if(R>0){
@@ -4509,7 +4746,134 @@ function doFillet(L1,L2,R,pick1,pick2){
   }
   s1[trim1]=p1;s2[trim2]=p2;
   if(fillet)S.objs.push(fillet);
+  filletLast={ok:true,r:R,rWant:rWant,adjusted:adjusted,kind:'LL'};
   return true;
+}
+/* ---------- 圆角功能自检（命令 FILLETTEST） ---------- */
+function filletTestArcEnd(a,t){
+  var d=((Number(a.start)||0)+(Number(a.sweep)||0)*t+CFG.angBase)*Math.PI/180;
+  return {x:a.c.x+a.r*Math.cos(d),y:a.c.y+a.r*Math.sin(d)};
+}
+function filletSelfTest(){
+  var L=[],pass=0,fail=0,t0=Date.now();
+  var bakObjs=S.objs,bakId=ID,savedAng=CFG.angBase;
+  function ok(n,c,x){if(c){pass++;L.push('✔ '+n+(x?'（'+x+'）':''));}else{fail++;L.push('✘ '+n+(x?'（'+x+'）':''));}}
+  function mkLine(x1,y1,x2,y2){return newObj('LINE',{pts:[{x:x1,y:y1},{x:x2,y:y2}]});}
+  function mkArc(cx,cy,r,s,sw){return newObj('ARC',{c:{x:cx,y:cy},r:r,start:s,sweep:sw});}
+  function lastArc(){var a=S.objs.filter(function(o){return o.t==='ARC';});return a.length?a[a.length-1]:null;}
+  function near(a,b,tol){return !!a&&!!b&&Math.hypot(a.x-b.x,a.y-b.y)<=(tol||1e-6);}
+  function ends(o){
+    if(o.t==='LINE')return o.pts.slice();
+    if(o.t==='ARC')return [filletTestArcEnd(o,0),filletTestArcEnd(o,1)];
+    return [];
+  }
+  function linked(o1,o2){
+    var a=ends(o1),b=ends(o2),i,j;
+    for(i=0;i<a.length;i++)for(j=0;j<b.length;j++)if(near(a[i],b[j]))return true;
+    return false;
+  }
+  function reset(id){S.objs=[];ID=id||9000;filletLast=null;}
+  CFG.angBase=0;
+  try{
+    /* ---- 直线-直线 ---- */
+    reset(9000);
+    var l1=mkLine(0,0,100,0),l2=mkLine(0,0,0,100);
+    var ok1=doFillet(l1,l2,10,{x:80,y:0},{x:0,y:80}),fa1=lastArc();
+    ok('直线-直线 正常生成',ok1&&!!fa1&&Math.abs(filletLast.r-10)<1e-9);
+    ok('直线-直线 切点正确',near(l1.pts[0],{x:10,y:0})&&near(l2.pts[0],{x:0,y:10})&&near(l1.pts[1],{x:100,y:0}));
+    ok('直线-直线 过渡无断点',!!fa1&&linked(l1,fa1)&&linked(l2,fa1));
+
+    reset(9100);
+    l1=mkLine(0,0,100,0);l2=mkLine(0,0,0,100);
+    var ok2=doFillet(l1,l2,100,{x:90,y:0},{x:0,y:90});
+    ok('直线-直线 边界半径 R=100 可生成',ok2&&filletLast.r>99.99&&filletLast.r<=100&&
+      Math.hypot(l1.pts[1].x-l1.pts[0].x,l1.pts[1].y-l1.pts[0].y)>1e-6,'R='+(filletLast?fmt(filletLast.r):'-'));
+
+    reset(9200);
+    l1=mkLine(0,0,100,0);l2=mkLine(0,0,0,100);
+    var ok3=doFillet(l1,l2,500,{x:90,y:0},{x:0,y:90});
+    ok('直线-直线 超限自动收敛',ok3&&filletLast.adjusted&&filletLast.r>99&&filletLast.r<=100,
+      'R='+(filletLast?fmt(filletLast.r):'-'));
+
+    reset(9300);
+    l1=mkLine(0,0,100,0);l2=mkLine(0,10,100,10);
+    var ok4=doFillet(l1,l2,5,{x:50,y:0},{x:50,y:10});
+    ok('平行直线 被拒绝并提示',!ok4&&!!filletLast&&/平行/.test(filletLast.msg));
+
+    reset(9400);
+    l1=mkLine(0,0,50,0);l2=mkLine(40,-40,40,40);
+    var ok5=doFillet(l1,l2,0,{x:10,y:0},{x:40,y:10});
+    ok('R=0 仅修剪至交点（回归）',ok5&&near(l1.pts[1],{x:40,y:0})&&near(l2.pts[0],{x:40,y:0}));
+
+    /* ---- 直线-圆弧 ---- */
+    var pArc={x:70*Math.cos(250*Math.PI/180),y:60+70*Math.sin(250*Math.PI/180)};
+    reset(9500);
+    var ln=mkLine(-100,0,0,0),ar=mkArc(0,60,70,200,140);
+    var ok6=doFillet(ln,ar,5,{x:-50,y:0},pArc),fa6=lastArc();
+    ok('直线-圆弧 正常生成',ok6&&!!fa6&&Math.abs(filletLast.r-5)<1e-9,'R='+(filletLast?fmt(filletLast.r):'-'));
+    ok('直线-圆弧 与直线相切',!!fa6&&Math.abs(Math.abs(fa6.c.y)-5)<1e-6);
+    ok('直线-圆弧 过渡无断点',!!fa6&&linked(ln,fa6)&&linked(ar,fa6));
+    ok('直线-圆弧 圆弧被正确修剪',Math.abs(ar.sweep)<140-1e-6&&Math.abs(ar.sweep)>1e-6,
+      '包角 '+fmt(Math.abs(ar.sweep))+'°');
+
+    reset(9600);
+    ln=mkLine(-100,0,0,0);ar=mkArc(0,60,70,200,140);
+    var ok7=doFillet(ln,ar,600,{x:-50,y:0},pArc);
+    ok('直线-圆弧 超限自动收敛',ok7&&filletLast.adjusted&&filletLast.r<600,'R='+(filletLast?fmt(filletLast.r):'-'));
+
+    reset(9700);
+    ln=mkLine(-100,0,100,0);ar=mkArc(0,100,20,0,180);
+    var ok8=doFillet(ln,ar,5,{x:0,y:0},{x:20,y:100});
+    ok('不相交的直线-圆弧 被拒绝',!ok8&&!!filletLast&&filletLast.ok===false);
+
+    /* ---- 圆弧-圆弧 ---- */
+    var pk1={x:50*Math.cos(10*Math.PI/180),y:50*Math.sin(10*Math.PI/180)},
+      pk2={x:60+40*Math.cos(160*Math.PI/180),y:40*Math.sin(160*Math.PI/180)};
+    reset(9800);
+    var a1=mkArc(0,0,50,0,90),a2=mkArc(60,0,40,90,90);
+    var ok9=doFillet(a1,a2,10,pk1,pk2),fa9=lastArc();
+    ok('圆弧-圆弧 正常生成',ok9&&!!fa9&&Math.abs(filletLast.r-10)<1e-9,'R='+(filletLast?fmt(filletLast.r):'-'));
+    ok('圆弧-圆弧 过渡无断点',!!fa9&&linked(a1,fa9)&&linked(a2,fa9));
+    ok('圆弧-圆弧 两弧均被修剪',Math.abs(a1.sweep)<90-1e-6&&Math.abs(a2.sweep)<90-1e-6,
+      fmt(Math.abs(a1.sweep))+'° / '+fmt(Math.abs(a2.sweep))+'°');
+
+    reset(9900);
+    a1=mkArc(0,0,50,0,90);a2=mkArc(60,0,40,90,90);
+    var ok10=doFillet(a1,a2,120,pk1,pk2);
+    ok('圆弧-圆弧 超限自动收敛',ok10&&filletLast.adjusted&&filletLast.r<120,
+      'R='+(filletLast?fmt(filletLast.r):'-'));
+
+    /* ---- 连续多段 ---- */
+    reset(10000);
+    var c1=mkLine(0,0,100,0),c2=mkLine(100,0,100,100),c3=mkLine(100,100,0,100);
+    var oka=doFillet(c1,c2,20,{x:50,y:0},{x:100,y:50}),fb=lastArc();
+    var okb=doFillet(c2,c3,20,{x:100,y:50},{x:50,y:100}),fc=lastArc();
+    ok('多段连续 两次圆角均成功',oka&&okb&&!!fb&&!!fc);
+    ok('多段连续 中间线段仍有效',Math.hypot(c2.pts[1].x-c2.pts[0].x,c2.pts[1].y-c2.pts[0].y)>1e-6,
+      '长度 '+fmt(Math.hypot(c2.pts[1].x-c2.pts[0].x,c2.pts[1].y-c2.pts[0].y)));
+    ok('多段连续 首尾相接无断点',linked(c1,fb)&&linked(fb,c2)&&linked(c2,fc)&&linked(fc,c3));
+    ok('多段连续 切点位置正确',near(c1.pts[1],{x:80,y:0})&&near(c2.pts[0],{x:100,y:20})&&
+      near(c2.pts[1],{x:100,y:80})&&near(c3.pts[0],{x:80,y:100}));
+
+    /* ---- 回归与异常 ---- */
+    reset(10100);
+    l1=mkLine(0,0,100,0);l2=mkLine(0,0,0,100);
+    var ok11=doChamfer(l1,l2,10,10,{x:80,y:0},{x:0,y:80});
+    ok('倒角功能未受影响（回归）',ok11&&near(l1.pts[0],{x:10,y:0})&&near(l2.pts[0],{x:0,y:10}));
+
+    reset(10200);
+    var pl=newObj('PLINE',{pts:[{x:0,y:0},{x:50,y:0},{x:50,y:50}],close:false});
+    var ok12=doFillet(pl,mkLine(0,0,0,50),5,{x:10,y:0},{x:0,y:20});
+    ok('多段线 给出明确提示',!ok12&&!!filletLast&&/多段线/.test(filletLast.msg));
+
+    reset(10300);
+    var ok13=doFillet(mkLine(0,0,100,0),mkLine(0,0,0,100),-5,{x:80,y:0},{x:0,y:80});
+    ok('负半径 被拒绝',!ok13&&!!filletLast&&/半径/.test(filletLast.msg));
+  }catch(e){fail++;L.push('✘ 异常：'+(e&&e.message||e));}
+  S.objs=bakObjs;ID=bakId;CFG.angBase=savedAng;filletLast=null;
+  var txt='通过 '+pass+' 项，失败 '+fail+' 项，用时 '+(Date.now()-t0)+' ms\n\n'+L.join('\n');
+  try{console.log('[圆角自检]\n'+txt);}catch(_){}
+  if(typeof alertMsg==='function')alertMsg('圆角功能自检（FILLETTEST）',txt);
 }
 function doChamfer(L1,L2,d1,d2,pick1,pick2){
   if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(d1)||!isFinite(d2)||d1<0||d2<0||d1+d2<=0)return false;
@@ -6754,6 +7118,7 @@ function runCmd(n){
     case 'CAMENTRYTEST':camEntrySelfTest();break;
     case 'CAMOPENTEST':camOpenSelfTest();break;
     case 'CAMPOSTEST':camPosSelfTest();break;
+    case 'FILLETTEST':filletSelfTest();break;
     case 'CAMTEST':camDynSelfTest();break;
     case 'CAM_STOCK':camEnsureLayers();cur=CAMSTOCK;var __e=document.getElementById('curLayer');if(__e)__e.textContent=cur;renderLayers();save();draw();toast('已切换到「毛坯」图层，请绘制毛坯轮廓（轮廓铣优先使用）');break;
     case 'CAM_SIM':camSimDlg();break;
@@ -6771,7 +7136,7 @@ function runCmd(n){
     case 'MIRROR':setCmd('MIRROR','镜像','点对称轴第一点');break;
     case 'ARRAY':setCmd('ARRAY','矩形阵列','点第一角');break;
     case 'POLARARRAY':setCmd('POLARARRAY','环形阵列','点阵列中心');break;
-    case 'FILLET':setCmd('FILLET','圆角','点第一条线');cmd.sel=[];break;
+    case 'FILLET':setCmd('FILLET','圆角','点第一条直线或圆弧');cmd.sel=[];break;
     case 'CHAMFER':setCmd('CHAMFER','倒角','点第一条线');cmd.sel=[];break;
     case 'EXTEND':setCmd('EXTEND','延伸','点边界对象');break;
     case 'TRIM':setCmd('TRIM','剪切','直接点交点之间要移除的部分');break;
@@ -7000,7 +7365,7 @@ var CMD_ALIASES={
   DEL:'DEL',DELETE:'DEL',Z:'EXTENTS',ZOOM:'EXTENTS',EXTENTS:'EXTENTS',
   UNDO:'UNDO',REDO:'REDO',HELP:'HELP',
   DYN:'CAM_DYNAMIC',DYNAMIC:'CAM_DYNAMIC',CAM_DYNAMIC:'CAM_DYNAMIC',CAMTEST:'CAMTEST',
-  SETSAVE:'SETSAVE',CAMFILETEST:'CAMFILETEST',CAMENTRY:'CAMENTRY',ENTRY:'CAMENTRY',CAMENTRYTEST:'CAMENTRYTEST',CAMOPENTEST:'CAMOPENTEST',CAMPOSTEST:'CAMPOSTEST'
+  SETSAVE:'SETSAVE',CAMFILETEST:'CAMFILETEST',CAMENTRY:'CAMENTRY',ENTRY:'CAMENTRY',CAMENTRYTEST:'CAMENTRYTEST',CAMOPENTEST:'CAMOPENTEST',CAMPOSTEST:'CAMPOSTEST',FILLETTEST:'FILLETTEST'
 };
 function parseCommandPoint(value){
   var source=(value||'').trim(),whitePair=source.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
@@ -7564,6 +7929,7 @@ function showHelp(){
    '【命令行】输入命令别名（如 L、C、REC），按 Enter；绘图时每次输入一个点后按 Enter。坐标点查询连续点取后按 Enter/Esc 结束。\n'+
    '坐标系 Y 轴向上为正。坐标支持 X,Y、相对坐标 @ΔX,ΔY、极坐标 @距离<角度；例如 LINE 后输入 0,0 再输入 @50<90。多段线用 C 闭合、END 完成、U 撤销一点。\n'+
    '【修改】移动、复制、旋转、缩放、镜像、矩形阵列、圆角、倒角、延伸、剪切、删除。剪切时直接点交点之间要移除的线段、圆弧部分。\n'+
+   '【圆角】支持直线-直线、直线-圆弧、圆弧-圆弧三种过渡，点选两个对象即可自动识别场景；点击位置决定保留侧。半径超出当前几何可行范围时自动按最大可行半径生成并提示；直线-直线输入 0 只修剪至交点。输入 FILLETTEST 可运行圆角自检。\n'+
    '【实用】测距离、求交点（自动打点）、定距分点。\n'+
    '【CAM】平面铣：拾取封闭区域与岛屿，按行切出刀路；轮廓铣：沿轮廓等距偏置，优先用「毛坯」图层。动态铣：按步距 ae 逐圈清料、大切深，凹角以摆线过渡衔接，进给随瞬时啮合负载自动升/降，并对残留余量自动补刀；生成前显示青色预览，确认后写入「刀路」图层。刀路模拟可回放，导出 G代码支持发那科、三菱、西门子、通用 ISO 四种后处理。输入 CAMTEST 可运行动态铣自检。\n'+
    '【进刀点】参数面板「进刀点」可直接输入 X/Y，或点「拾取」后在画布点选（也可用命令 ENTRY 在拾取阶段指定）；粉色十字实时标记，生成时校验是否在加工区域内、是否贴近外轮廓或与岛屿冲突，非法坐标会明确提示并中止生成；点「自动」清除，恢复原有自动下刀规则。进刀点随刀路对象一并保存。输入 CAMENTRYTEST 可运行进刀点自检。\n'+
