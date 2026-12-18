@@ -21,7 +21,11 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
 #top{position:absolute;left:0;right:0;top:0;z-index:6;background:linear-gradient(180deg,rgba(13,17,23,.97),rgba(13,17,23,.86));
   border-bottom:1px solid var(--line);padding:4px 6px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;}
 .brand{height:27px;display:flex;align-items:center;gap:7px;padding:0 8px 0 5px;margin-right:2px;
-  border-right:1px solid var(--line);color:var(--txt);font-size:12px;font-weight:800;letter-spacing:.5px;white-space:nowrap;}
+  border-right:1px solid var(--line);color:var(--txt);font-size:12px;font-weight:800;letter-spacing:.5px;white-space:nowrap;
+  cursor:pointer;border-radius:6px;transition:background .12s ease;}
+.brand:hover{background:#1a2230;}
+.brand:active,.brand.on{background:#22304a;}
+.brand:focus-visible{outline:2px solid #78aef7;outline-offset:-2px;}
 .brand-mark{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;
   background:linear-gradient(135deg,#f6b84a,#d77a12);color:#17120a;font-size:13px;
   box-shadow:0 3px 10px rgba(240,160,32,.18);}
@@ -67,6 +71,23 @@ html,body{margin:0;padding:0;height:100%;overflow:hidden;background:var(--bg);co
 .page{display:none;padding:5px 6px;gap:5px;width:100%;flex-wrap:nowrap;align-items:center;overflow-x:auto;overflow-y:hidden;
   overscroll-behavior-x:contain;touch-action:pan-x;-webkit-overflow-scrolling:touch;scrollbar-width:thin;cursor:grab;}
 .page.on{display:flex;}
+/* 文件功能下拉菜单：点左上角 CAD 图标展开，平滑过渡 */
+.fmenu{position:fixed;z-index:60;min-width:186px;max-width:min(86vw,240px);padding:6px;
+  background:rgba(19,26,35,.985);border:1px solid #33415a;border-radius:10px;
+  box-shadow:0 16px 38px rgba(0,0,0,.5);backdrop-filter:blur(8px);
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  opacity:0;visibility:hidden;transform:translateY(-6px) scale(.985);transform-origin:top left;
+  transition:opacity .16s ease,transform .16s ease,visibility 0s linear .16s;}
+.fmenu.on{opacity:1;visibility:visible;transform:translateY(0) scale(1);
+  transition:opacity .16s ease,transform .16s ease,visibility 0s;}
+.fmenu-hd{font-size:11px;color:var(--sub);padding:3px 8px 6px;letter-spacing:.5px;}
+.fmenu-item{display:block;width:100%;padding:8px 9px;margin:0;border:0;border-radius:7px;
+  background:transparent;color:var(--txt);font-size:12.5px;line-height:1.2;text-align:left;cursor:pointer;}
+.fmenu-item:hover,.fmenu-item:focus-visible{background:#22304a;outline:none;}
+.fmenu-item:active{background:#2a3a56;}
+.fmenu-item.w{color:#ffb4b4;}
+.fmenu-sep{height:1px;margin:5px 4px;background:var(--line);}
+.fmenu-hint{padding:6px 8px 3px;font-size:10.5px;line-height:1.5;color:var(--sub);}
 .page.dragging{cursor:grabbing;scrollbar-width:none;}
 .cbtn{background:linear-gradient(180deg,#1d2632,#19212c);border:1px solid #303d4b;border-radius:7px;color:var(--txt);
   padding:7px 12px;font-size:12px;min-width:max-content;flex:0 0 auto;text-align:center;line-height:1.3;
@@ -226,7 +247,8 @@ body.panning #cv{cursor:grabbing;}
 <canvas id="cv"></canvas>
 
 <div id="top">
-  <div class="brand" aria-label="天海 CAD">
+  <div class="brand" id="brandBtn" role="button" tabindex="0" aria-label="天海 CAD：点击展开或折叠「文件」功能"
+       aria-controls="fileMenu" aria-expanded="false" title="点击展开/收起文件功能菜单">
     <span class="brand-mark">⌗</span>
     <span class="brand-text">天海CAD</span>
   </div>
@@ -316,7 +338,6 @@ body.panning #cv{cursor:grabbing;}
     <div class="tab" data-p="view">标注</div>
     <div class="tab" data-p="cam">CAM</div>
     <div class="tab" data-p="set">设置</div>
-    <div class="tab" data-p="file">文件</div>
   </div>
 
   <div class="page on" id="p-draw">
@@ -402,26 +423,28 @@ body.panning #cv{cursor:grabbing;}
     <div class="hint">CAM：加工前先画好图形；点「毛坯层」可在「毛坯」图层画轮廓供轮廓铣优先使用。生成刀路后可用「刀路模拟」回放，用「导出G代码」输出发那科格式程序（.txt 文本文件，内容不变，可直接供机床读取）。
 设置自动保存在本机浏览器。命令栏支持 X,Y、@ΔX,ΔY 和 @距离&lt;角度；手机点击命令行可使用专用键盘。</div>
   </div>
-
-  <div class="page" id="p-file">
-    <div class="cbtn g" data-c="SAVE">保存到本机</div>
-    <div class="cbtn" data-c="LOAD">打开图纸</div>
-    <div class="cbtn" data-c="NEW">新建空白</div>
-    <div class="sep"></div>
-    <div class="cbtn" data-c="EXPNG">导出 PNG</div>
-    <div class="cbtn" data-c="EXDXF">导出 DXF</div>
-    <div class="cbtn" data-c="EXSVG">导出 SVG</div>
-    <div class="cbtn" data-c="EXJSON">导出工程</div>
-    <div class="cbtn" data-c="IMDXF">导入 DXF</div>
-    <div class="cbtn" data-c="IMSVG">导入 SVG</div>
-    <div class="cbtn" data-c="IMJSON">导入工程</div>
-    <div class="sep"></div>
-    <div class="cbtn" data-c="PRINTOUT">打印 / 出图设置</div>
-    <div class="cbtn w" data-c="FACTORY">恢复出厂</div>
-    <div class="hint">工程文件完整保留图层、设置和图形；DXF/SVG 用于交换图形，PNG 导出当前全图。DXF/SVG 导入会追加到当前图纸。</div>
-    <input type="file" id="fileIn" accept=".dxf,.svg,.json,.txt" style="display:none">
-  </div>
 </div>
+
+<!-- 文件功能下拉菜单（点左上角 CAD 图标展开） -->
+<div class="fmenu" id="fileMenu" role="menu" aria-label="文件功能" aria-hidden="true">
+  <div class="fmenu-hd">文件</div>
+  <button class="fmenu-item" data-c="SAVE" role="menuitem">保存到本机</button>
+  <button class="fmenu-item" data-c="LOAD" role="menuitem">打开图纸</button>
+  <button class="fmenu-item" data-c="NEW" role="menuitem">新建空白</button>
+  <div class="fmenu-sep"></div>
+  <button class="fmenu-item" data-c="EXPNG" role="menuitem">导出 PNG</button>
+  <button class="fmenu-item" data-c="EXDXF" role="menuitem">导出 DXF</button>
+  <button class="fmenu-item" data-c="EXSVG" role="menuitem">导出 SVG</button>
+  <button class="fmenu-item" data-c="EXJSON" role="menuitem">导出工程</button>
+  <button class="fmenu-item" data-c="IMDXF" role="menuitem">导入 DXF</button>
+  <button class="fmenu-item" data-c="IMSVG" role="menuitem">导入 SVG</button>
+  <button class="fmenu-item" data-c="IMJSON" role="menuitem">导入工程</button>
+  <div class="fmenu-sep"></div>
+  <button class="fmenu-item" data-c="PRINTOUT" role="menuitem">打印 / 出图设置</button>
+  <button class="fmenu-item w" data-c="FACTORY" role="menuitem">恢复出厂</button>
+  <div class="fmenu-hint">工程文件完整保留图层、设置和图形；DXF/SVG 用于交换图形，PNG 导出当前全图。</div>
+</div>
+<input type="file" id="fileIn" accept=".dxf,.svg,.json,.txt" style="display:none">
 
 <!-- 通用输入弹窗 -->
 <div class="mask" id="mIn">
@@ -2509,16 +2532,26 @@ function camSimNext(){
 /* 按真实时间推进：requestAnimationFrame 驱动，切到后台标签页暂停、回来按经过的时间补上，不会卡住或跳帧停滞 */
 function camSimFrame(ts){
   if(!camSim.playing)return;
-  var dock=document.getElementById('simDock');
-  if(!dock||!dock.classList.contains('on')){camSimPlay(false);return;}
-  if(!camSim.last)camSim.last=ts;
-  var dt=ts-camSim.last;camSim.last=ts;
-  if(dt>250)dt=250;
-  camSim.acc+=dt*camSim.spd;
-  var stepMs=40,n=0,more=true;
-  while(camSim.acc>=stepMs&&n<200){camSim.acc-=stepMs;more=camSimNext();n++;if(!more)break;}
-  if(n>0){camUpdateSimBar();draw();}
-  if(!more){camSimPlay(false);return;}
+  var more=true;
+  try{
+    var dock=document.getElementById('simDock');
+    if(!dock||!dock.classList.contains('on')){camSimPlay(false);return;}
+    if(!camSim.last)camSim.last=ts;
+    var dt=ts-camSim.last;camSim.last=ts;
+    if(dt>250)dt=250;
+    camSim.acc+=dt*camSim.spd;
+    var stepMs=40,n=0;
+    while(camSim.acc>=stepMs&&n<200){camSim.acc-=stepMs;more=camSimNext();n++;if(!more)break;}
+    if(n>0){camUpdateSimBar();draw();}
+    if(!more){camSimPlay(false);return;}
+  }catch(e){
+    /* 单帧异常不终止播放链路：安全暂停并提示，按钮状态同步回「播放」 */
+    camSim.playing=false;
+    try{camSimStopTimer();}catch(_){}
+    try{camUpdateSimBar();}catch(_){}
+    reportRuntime('刀路模拟',e);
+    return;
+  }
   camSim.raf=requestAnimationFrame(camSimFrame);
 }
 function camSimPlay(play){
@@ -3323,7 +3356,22 @@ function drawPreview(){
   else poly(cmd.pts.map(function(p){return view.orth&&cmd.n==='LINE'?{x:p.x,y:p.y}:p;}),false);
   ctx.restore();
 }
-function draw(){drawOrig();try{camSimDrawOverlay();}catch(__e){}try{camPrevDrawOverlay();}catch(__e2){}try{camEntryDrawOverlay();}catch(__e3){}}
+/* 运行异常统一上报：隔离单次异常，保证界面与交互继续可用，且不静默失败 */
+var runtimeReportAt=0;
+function reportRuntime(where,e){
+  try{if(console&&console.error)console.error('['+where+']',e);}catch(_){}
+  var now=Date.now();
+  if(now-runtimeReportAt<1500)return;
+  runtimeReportAt=now;
+  try{toast('运行异常已隔离（'+where+'），操作可继续'+(e&&e.message?(' · '+e.message):''));}catch(_){}
+}
+/* 重绘加保护：任何单条图形数据异常都不会中断后续交互与事件响应 */
+function draw(){
+  try{drawOrig();}catch(e){reportRuntime('绘图',e);}
+  try{camSimDrawOverlay();}catch(__e){}
+  try{camPrevDrawOverlay();}catch(__e2){}
+  try{camEntryDrawOverlay();}catch(__e3){}
+}
 function drawOrig(){
   if(!view.snapOn)SNAPMSG='';
   var cp=document.getElementById('coord');if(cp){var _p=GP||{x:view.cx,y:view.cy};cp.textContent=fmt(_p.x)+' , '+fmt(_p.y)+'  ['+view.k.toFixed(1)+'x]';}
@@ -4874,6 +4922,72 @@ function filletSelfTest(){
   var txt='通过 '+pass+' 项，失败 '+fail+' 项，用时 '+(Date.now()-t0)+' ms\n\n'+L.join('\n');
   try{console.log('[圆角自检]\n'+txt);}catch(_){}
   if(typeof alertMsg==='function')alertMsg('圆角功能自检（FILLETTEST）',txt);
+}
+/* ---------- 持续可用性自检（命令 STABILITYTEST） ---------- */
+function stabilitySelfTest(){
+  var L=[],pass=0,fail=0,t0=Date.now();
+  function ok(n,c,x){if(c){pass++;L.push('✔ '+n+(x?'（'+x+'）':''));}else{fail++;L.push('✘ '+n+(x?'（'+x+'）':''));}}
+  var bakCmd=cmd,bakSel=S.sel.slice(),bakPrev=camPrev,bakPlaying=camSim.playing,
+      bakView={cx:view.cx,cy:view.cy,k:view.k};
+  var dock=document.getElementById('simDock'),dockOn=!!(dock&&dock.classList.contains('on'));
+  if(dock)dock.classList.remove('on');
+  try{
+    /* 1. 命令激活后经重绘 / 缩放 / 布局重排仍保持 */
+    setCmd('LINE','直线','自检');
+    cmd.pts=[{x:0,y:0}];
+    draw();zoomExt();draw();applyLayout();syncOffsets();draw();
+    ok('命令经重绘/缩放/布局重排后仍激活',!!cmd&&cmd.n==='LINE'&&cmd.pts.length===1);
+    /* 2. 图层显隐与选择变化不改变命令状态 */
+    var lr=LAYERS[0]||{h:false},oldH=!!lr.h;
+    lr.h=!oldH;draw();lr.h=oldH;draw();
+    setSel(S.objs.slice(0,1));draw();setSel([]);draw();
+    ok('图层显隐与选择变化后命令仍激活',!!cmd&&cmd.n==='LINE');
+    /* 3. 命令行失焦不取消当前命令 */
+    commandInput.dispatchEvent(new Event('blur'));
+    ok('命令行失焦不取消当前命令',!!cmd&&cmd.n==='LINE');
+    /* 4. 单条异常图形被隔离，绘制与后续交互不中断 */
+    S.objs.push({id:987654,t:'LINE',pts:null,layer:cur});
+    var drawThrew=false;try{draw();}catch(e){drawThrew=true;}
+    S.objs.pop();
+    ok('异常图形被隔离且不中断绘制',!drawThrew&&!!cmd&&cmd.n==='LINE');
+    /* 5. 刀路预览在重绘 / 布局变化后保持 */
+    var demoPath=[{pts:[{x:0,y:0},{x:20,y:0}],feeds:[]}];
+    var demoParams={op:'contour',pos:'线上',feed:100,depth:1,stepdown:1};
+    camPrevShow({paths:demoPath,stats:camPathStats(demoPath,demoParams)},demoParams,null);
+    draw();applyLayout();draw();
+    var box=document.getElementById('camPreview');
+    ok('刀路预览在重绘/布局后保持显示',!!camPrev&&camPrev.paths.length===1&&!!box&&box.classList.contains('on'));
+    camPrevClear();
+    /* 6. 模拟帧在面板关闭时安全停止，不抛错、不残留播放态 */
+    var simThrew=false;
+    camSim.playing=true;
+    try{camSimFrame(performance.now());}catch(e){simThrew=true;}
+    ok('模拟帧异常路径安全停止',!simThrew&&camSim.playing===false);
+    /* 7. 存储写入失败不阻断操作 */
+    var realSet=localStorage.setItem,bakFlag=storageSaveFailed,saveThrew=false,patched=false;
+    try{localStorage.setItem=function(){throw new Error('QuotaExceeded');};patched=true;}catch(_){}
+    storageSaveFailed=true;
+    try{save();}catch(e){saveThrew=true;}
+    if(patched)localStorage.setItem=realSet;
+    storageSaveFailed=bakFlag;
+    if(!patched){try{save();}catch(e){saveThrew=true;}}
+    ok('存储写入异常被隔离，操作不中断',!saveThrew,patched?'模拟配额超限':'实际写入验证');
+    /* 8. 自检结束后仍可正常重绘 */
+    draw();
+    ok('自检结束后界面仍可正常重绘',!!document.getElementById('cv'));
+  }catch(e){fail++;L.push('✘ 异常：'+(e&&e.message||e));}
+  if(dock&&dockOn)dock.classList.add('on');
+  cmd=bakCmd;S.sel=bakSel;camPrev=bakPrev;camSim.playing=bakPlaying;
+  view.cx=bakView.cx;view.cy=bakView.cy;view.k=bakView.k;
+  try{
+    var pv=document.getElementById('camPreview');
+    if(pv)pv.classList[bakPrev?'add':'remove']('on');
+  }catch(_){}
+  try{draw();}catch(_){}
+  try{cmdline();}catch(_){}
+  var txt='通过 '+pass+' 项，失败 '+fail+' 项，用时 '+(Date.now()-t0)+' ms\n\n'+L.join('\n');
+  try{console.log('[持续可用性自检]\n'+txt);}catch(_){}
+  if(typeof alertMsg==='function')alertMsg('持续可用性自检（STABILITYTEST）',txt);
 }
 function doChamfer(L1,L2,d1,d2,pick1,pick2){
   if(L1===L2||L1.t!=='LINE'||L2.t!=='LINE'||!isFinite(d1)||!isFinite(d2)||d1<0||d2<0||d1+d2<=0)return false;
@@ -6938,15 +7052,66 @@ document.querySelectorAll('.view-tool').forEach(function(b){
 });
 
 /* 标签页 */
+function activateTab(name){
+  document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('on');});
+  document.querySelectorAll('.page').forEach(function(x){x.classList.remove('on');});
+  var t=document.querySelector('.tab[data-p="'+name+'"]'),p=document.getElementById('p-'+name);
+  if(t)t.classList.add('on');
+  if(p)p.classList.add('on');
+  try{syncOffsets();}catch(_){}
+}
 document.querySelectorAll('.tab').forEach(function(t){
-  t.onclick=function(){
-    document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('on');});
-    document.querySelectorAll('.page').forEach(function(x){x.classList.remove('on');});
-
-    t.classList.add('on');
-    var p=document.getElementById('p-'+t.getAttribute('data-p'));if(p)p.classList.add('on');
-  };
+  t.onclick=function(){activateTab(t.getAttribute('data-p'));};
 });
+
+/* 文件功能下拉菜单：点击左上角 CAD 图标展开，再次点击 / 点外部 / Esc 关闭 */
+var fileMenuOpen=false;
+function fileMenuNode(){return document.getElementById('fileMenu');}
+function setFileMenu(open){
+  var m=fileMenuNode(),b=document.getElementById('brandBtn');
+  if(!m||!b)return;
+  fileMenuOpen=!!open;
+  if(fileMenuOpen){
+    var r=b.getBoundingClientRect(),gap=6,avail=Math.max(140,innerHeight-r.bottom-gap-8);
+    m.style.left=Math.max(6,Math.round(r.left))+'px';
+    m.style.top=Math.round(r.bottom+gap)+'px';
+    m.style.maxHeight=avail+'px';
+    m.classList.add('on');m.setAttribute('aria-hidden','false');
+    b.classList.add('on');b.setAttribute('aria-expanded','true');
+  }else{
+    m.classList.remove('on');m.setAttribute('aria-hidden','true');
+    b.classList.remove('on');b.setAttribute('aria-expanded','false');
+  }
+}
+(function(){
+  var b=document.getElementById('brandBtn'),m=fileMenuNode();
+  if(!b||!m)return;
+  b.addEventListener('click',function(e){
+    if(e&&e.stopPropagation)e.stopPropagation();
+    setFileMenu(!fileMenuOpen);
+  });
+  b.addEventListener('keydown',function(e){
+    if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){
+      e.preventDefault();e.stopPropagation();setFileMenu(!fileMenuOpen);
+    }else if(e.key==='Escape'&&fileMenuOpen){
+      e.preventDefault();e.stopPropagation();setFileMenu(false);
+    }
+  });
+  m.querySelectorAll('.fmenu-item').forEach(function(it){
+    it.onclick=function(e){
+      if(e&&e.stopPropagation)e.stopPropagation();
+      var c=it.getAttribute('data-c');
+      setFileMenu(false);
+      if(c)runCmd(c);
+    };
+  });
+  document.addEventListener('pointerdown',function(e){
+    if(!fileMenuOpen)return;
+    if(m.contains(e.target)||b.contains(e.target))return;
+    setFileMenu(false);
+  },true);
+  addEventListener('resize',function(){if(fileMenuOpen)setFileMenu(false);});
+})();
 
 document.querySelectorAll('.page').forEach(function(page){
   var drag=null,suppressClick=false;
@@ -7119,6 +7284,7 @@ function runCmd(n){
     case 'CAMOPENTEST':camOpenSelfTest();break;
     case 'CAMPOSTEST':camPosSelfTest();break;
     case 'FILLETTEST':filletSelfTest();break;
+    case 'STABILITYTEST':stabilitySelfTest();break;
     case 'CAMTEST':camDynSelfTest();break;
     case 'CAM_STOCK':camEnsureLayers();cur=CAMSTOCK;var __e=document.getElementById('curLayer');if(__e)__e.textContent=cur;renderLayers();save();draw();toast('已切换到「毛坯」图层，请绘制毛坯轮廓（轮廓铣优先使用）');break;
     case 'CAM_SIM':camSimDlg();break;
@@ -7365,7 +7531,7 @@ var CMD_ALIASES={
   DEL:'DEL',DELETE:'DEL',Z:'EXTENTS',ZOOM:'EXTENTS',EXTENTS:'EXTENTS',
   UNDO:'UNDO',REDO:'REDO',HELP:'HELP',
   DYN:'CAM_DYNAMIC',DYNAMIC:'CAM_DYNAMIC',CAM_DYNAMIC:'CAM_DYNAMIC',CAMTEST:'CAMTEST',
-  SETSAVE:'SETSAVE',CAMFILETEST:'CAMFILETEST',CAMENTRY:'CAMENTRY',ENTRY:'CAMENTRY',CAMENTRYTEST:'CAMENTRYTEST',CAMOPENTEST:'CAMOPENTEST',CAMPOSTEST:'CAMPOSTEST',FILLETTEST:'FILLETTEST'
+  SETSAVE:'SETSAVE',CAMFILETEST:'CAMFILETEST',CAMENTRY:'CAMENTRY',ENTRY:'CAMENTRY',CAMENTRYTEST:'CAMENTRYTEST',CAMOPENTEST:'CAMOPENTEST',CAMPOSTEST:'CAMPOSTEST',FILLETTEST:'FILLETTEST',STABILITYTEST:'STABILITYTEST'
 };
 function parseCommandPoint(value){
   var source=(value||'').trim(),whitePair=source.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+))$/);
@@ -7935,15 +8101,17 @@ function showHelp(){
    '【进刀点】参数面板「进刀点」可直接输入 X/Y，或点「拾取」后在画布点选（也可用命令 ENTRY 在拾取阶段指定）；粉色十字实时标记，生成时校验是否在加工区域内、是否贴近外轮廓或与岛屿冲突，非法坐标会明确提示并中止生成；点「自动」清除，恢复原有自动下刀规则。进刀点随刀路对象一并保存。输入 CAMENTRYTEST 可运行进刀点自检。\n'+
    '【开放轮廓】轮廓铣遇到未闭合的多段线/直线/圆弧时按开放轮廓处理，不会自动闭合；高级页可设进刀方式（垂直下刀/直线切入/圆弧切入）、退刀方式（垂直抬刀/直线切出/圆弧切出）、进刀退刀长度与圆弧半径、首尾延伸距离、自定义退刀点、过切防护（限制引线侵入、自动缩短）与首尾平滑圆角。输入 CAMOPENTEST 可运行开放轮廓自检。\n'+
    '【轮廓位置】轮廓铣高级页「轮廓位置」可选 轮廓线上 / 轮廓内侧 / 轮廓外侧：线上刀心贴合轮廓，内侧/外侧按（刀半径+侧边余量）偏移；生成前在青色预览栏可直接点选三档实时重算，选择会记忆并随刀路保存/导入导出。输入 CAMPOSTEST 可运行轮廓位置自检。\n'+
-   '【保存路径】设置页「保存路径」可指定公共下载目录、公共文档目录或自定义文件夹（浏览器选择文件夹）；导出 G代码时写入公共目录，安卓宿主桥接可调用媒体扫描让文件直接出现在系统文件管理器；路径无权限或不存在会自动回退公共下载目录。输入 CAMFILETEST 可运行保存路径自检。\n\n'+
+   '【保存路径】设置页「保存路径」可指定公共下载目录、公共文档目录或自定义文件夹（浏览器选择文件夹）；导出 G代码时写入公共目录，安卓宿主桥接可调用媒体扫描让文件直接出现在系统文件管理器；路径无权限或不存在会自动回退公共下载目录。输入 CAMFILETEST 可运行保存路径自检。\n'+
+   '【稳定性】当前命令、刀路预览、刀路模拟在重绘、缩放、布局重排、图层显隐、输入框失焦等情况下均保持原状态，不会自动取消或跳到其他功能；单条图形数据异常、渲染异常或存储写入失败会被隔离并给出明确提示，界面继续可用。输入 STABILITYTEST 可运行持续可用性自检。\n\n'+
    '【小技巧】\n· 开「正交」只能横平竖直；开「连续」可一笔接一笔画折线。\n'+
    '· 画图前先点左侧图层切换层；点色块改颜色，再点可隐藏图层。\n'+
    '· 手机点命令行会显示专用键盘，不会呼出系统输入法；字母、数字和坐标符号均可输入。\n'+
-   '· 文件页可存到本机、导出 DXF/SVG，DXF 可直接丢进网页 CAM 出刀路。\n'+
+   '· 点左上角 CAD 图标可打开文件下拉菜单：保存到本机、打开图纸、导出 DXF/SVG/PNG、导入 DXF/SVG，DXF 可直接丢进网页 CAM 出刀路。\n'+
    '当前版本：v1.2　对象数 '+S.objs.length;
   alertMsg('使用帮助',t);
 }
 document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'&&fileMenuOpen){setFileMenu(false);return;}
   var coordModal=document.getElementById('mCoord');
   if(coordModal.classList.contains('on')){
     if(e.key==='Escape'){coordModal.classList.remove('on');e.preventDefault();}
@@ -7975,6 +8143,15 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Delete'||e.key==='Backspace'){if(S.sel.length)runCmd('DEL');}
   if(e.ctrlKey&&e.key==='z'){e.preventDefault();undo();}
   if(e.ctrlKey&&e.key==='y'){e.preventDefault();redo();}
+});
+
+/* 全局异常兜底：单项异常不使整页交互失效，并明确提示而非静默失败 */
+window.addEventListener('error',function(e){
+  if(e&&e.target&&e.target!==window)return;
+  reportRuntime('脚本',(e&&(e.error||e.message))||'未知错误');
+});
+window.addEventListener('unhandledrejection',function(e){
+  reportRuntime('异步任务',(e&&e.reason)||'未处理的 Promise 拒绝');
 });
 
 /* ============ 启动 ============ */
